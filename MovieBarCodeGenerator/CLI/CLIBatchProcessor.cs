@@ -100,6 +100,18 @@ This parameter can be set multiple times.",
             "Detect and remove black bars (letterbox, pillarbox).\nDefaults to False.",
             x => arguments.RemoveBlackBars = x != null);
 
+        options.Add("trim-start=",
+            "Leave out the beginning of the film: seconds, m:ss or h:mm:ss.",
+            x => arguments.RawTrimStart = x);
+
+        options.Add("trim-end=",
+            "Leave out the end of the film: seconds, m:ss or h:mm:ss.",
+            x => arguments.RawTrimEnd = x);
+
+        options.Add("skip-credits",
+            "Try to detect and leave out a dark introduction and the end credits.\nDefaults to False.",
+            x => arguments.SkipCredits = x != null);
+
         options.Add("style=",
             "Also generate these styles from a cached analysis of the film (comma separated, or 'all'): "
             + string.Join(", ", StyleCatalog.All.Select(x => x.Name))
@@ -220,6 +232,15 @@ This parameter can be set multiple times.",
         }
 
         parameters.RemoveBlackBars = arguments.RemoveBlackBars;
+        try
+        {
+            parameters.Range = await Task.Run(() => GetRange(arguments, parameters));
+        }
+        catch (ParameterValidationException ex)
+        {
+            Console.Error.WriteLine($"Invalid parameters: {ex.Message}");
+            return;
+        }
 
         if (arguments.Styles.Any())
         {
@@ -273,6 +294,63 @@ This parameter can be set multiple times.",
         }
     }
 
+    private MovieAnalysis Analyse(RawArguments arguments, BarCodeParameters parameters)
+    {
+        var settings = new AnalysisSettings { RemoveBlackBars = parameters.RemoveBlackBars };
+        if (arguments.RawSamples != null)
+        {
+            if (!int.TryParse(arguments.RawSamples, out var samples) || samples < 1 || samples > 100000)
+            {
+                throw new ParameterValidationException("Invalid sample count.");
+            }
+            settings.SampleCount = samples;
+        }
+
+        var cache = arguments.NoCache ? null : new AnalysisCache(arguments.CacheDirectory);
+        var lastPercent = -10;
+        var progress = new SynchronousProgress(x =>
+        {
+            var percent = (int)(x * 100);
+            if (percent >= lastPercent + 10)
+            {
+                lastPercent = percent;
+                Console.WriteLine($"Analysing: {percent}%");
+            }
+        });
+        return new AnalysisProvider(_ffmpegWrapper, cache)
+            .GetAnalysis(parameters.InputPath, settings, CancellationToken.None, progress, x => Console.WriteLine(x));
+    }
+
+    private FilmRange GetRange(RawArguments arguments, BarCodeParameters parameters)
+    {
+        double trimStart = 0, trimEnd = 0;
+        if (arguments.RawTrimStart != null && !FilmRange.TryParseTime(arguments.RawTrimStart, out trimStart)
+            || arguments.RawTrimEnd != null && !FilmRange.TryParseTime(arguments.RawTrimEnd, out trimEnd))
+        {
+            throw new ParameterValidationException("Invalid trim time.");
+        }
+        if (trimStart == 0 && trimEnd == 0 && !arguments.SkipCredits)
+        {
+            return null;
+        }
+
+        double duration;
+        FilmRange range;
+        if (arguments.SkipCredits)
+        {
+            var analysis = Analyse(arguments, parameters);
+            duration = analysis.Duration;
+            range = CreditsDetector.Detect(analysis);
+            Console.WriteLine($"Without credits: from {range.Start:0} s to {range.End:0} s of {duration:0} s.");
+        }
+        else
+        {
+            duration = _ffmpegWrapper.GetMediaInfo(parameters.InputPath, CancellationToken.None).Duration.TotalSeconds;
+            range = new FilmRange(0, duration);
+        }
+        return range.Trim(duration, trimStart, trimEnd);
+    }
+
     private void GenerateStyles(RawArguments arguments, BarCodeParameters parameters)
     {
         var outputs = new List<(IAnalysisRenderer Style, string Path)>();
@@ -293,36 +371,15 @@ This parameter can be set multiple times.",
             return;
         }
 
-        var settings = new AnalysisSettings { RemoveBlackBars = parameters.RemoveBlackBars };
-        if (arguments.RawSamples != null)
-        {
-            if (!int.TryParse(arguments.RawSamples, out var samples) || samples < 1 || samples > 100000)
-            {
-                Console.Error.WriteLine("Invalid parameters: Invalid sample count.");
-                return;
-            }
-            settings.SampleCount = samples;
-        }
-
-        var cache = arguments.NoCache ? null : new AnalysisCache(arguments.CacheDirectory);
-        var lastPercent = -10;
-        var progress = new SynchronousProgress(x =>
-        {
-            var percent = (int)(x * 100);
-            if (percent >= lastPercent + 10)
-            {
-                lastPercent = percent;
-                Console.WriteLine($"Analysing: {percent}%");
-            }
-        });
-        var analysis = new AnalysisProvider(_ffmpegWrapper, cache)
-            .GetAnalysis(parameters.InputPath, settings, CancellationToken.None, progress, x => Console.WriteLine(x));
+        var analysis = Analyse(arguments, parameters);
 
         var renderSettings = new RenderSettings
         {
             Width = parameters.Width,
             Height = parameters.Height ?? analysis.PictureHeight,
             BarWidth = parameters.BarWidth,
+            Start = parameters.Range?.Start ?? 0,
+            End = parameters.Range?.End,
         };
 
         foreach (var (style, path) in outputs)
@@ -377,6 +434,9 @@ class RawArguments
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
     public bool RemoveBlackBars { get; set; }
+    public string RawTrimStart { get; set; }
+    public string RawTrimEnd { get; set; }
+    public bool SkipCredits { get; set; }
     public string RawStyles { get; set; }
     public IReadOnlyList<IAnalysisRenderer> Styles { get; set; }
     public string RawSamples { get; set; }

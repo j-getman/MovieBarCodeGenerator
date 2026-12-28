@@ -229,13 +229,13 @@ public class FfmpegWrapper
         return false;
     }
 
-    public IEnumerable<BitmapStream> GetImagesFromMedia(string inputPath, int frameCount, CancellationToken cancellationToken, Action<string> log = null, bool autoToneMapHDR = true, bool removeBlackBars = false)
+    public IEnumerable<BitmapStream> GetImagesFromMedia(string inputPath, int frameCount, CancellationToken cancellationToken, Action<string> log = null, bool autoToneMapHDR = true, bool removeBlackBars = false, FilmRange range = null)
     {
         var mediaInfo = GetMediaInfo(inputPath, cancellationToken, log);
 
         log?.Invoke("Reading images from FFmpeg...");
 
-        var fps = frameCount / mediaInfo.Duration.TotalSeconds;
+        var fps = frameCount / (range?.Length ?? mediaInfo.Duration.TotalSeconds);
         var fpsFilter = $"fps={fps.ToInvariantString()}";
 
         // Note: tone mapping algorithms have been tested (*cough* *cough* on the Interstellar movie only =°)
@@ -262,7 +262,8 @@ public class FfmpegWrapper
         }
 
         // Output a raw stream of bitmap images taken at the specified frequency
-        var args = $"-i {ProcessArguments.Quote(inputPath)} -vf \"{string.Join(",", vfilters)}\" -c:v bmp -f rawvideo -an -";
+        var seek = range == null ? "" : $"-ss {range.Start.ToInvariantString()} -t {range.Length.ToInvariantString()} ";
+        var args = $"{seek}-i {ProcessArguments.Quote(inputPath)} -vf \"{string.Join(",", vfilters)}\" -c:v bmp -f rawvideo -an -";
 
         log?.Invoke($"FFmpeg arguments: {args}");
 

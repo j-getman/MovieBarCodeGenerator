@@ -42,7 +42,7 @@ public class ImageStreamProcessor
     {
         var barCount = (int)Math.Round((double)parameters.Width / parameters.BarWidth);
         var bitmapStreamSource = ffmpeg.GetImagesFromMedia(parameters.InputPath, barCount, cancellationToken, log,
-            removeBlackBars: parameters.RemoveBlackBars);
+            removeBlackBars: parameters.RemoveBlackBars, range: parameters.Range);
 
         var barGenerators = parameters.GeneratorOutputPaths.Keys.ToArray();
         Bitmap[] finalBitmaps = new Bitmap[barGenerators.Length];

@@ -64,6 +64,8 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="Core\FilmRange.cs" />
+    <Compile Include="Core\Analysis\CreditsDetector.cs" />
     <Compile Include="Core\Analysis\CropDetector.cs" />
     <Compile Include="Core\Analysis\ColorSpaces.cs" />
     <Compile Include="Core\Analysis\MovieAnalysis.cs" />

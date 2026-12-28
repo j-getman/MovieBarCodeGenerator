@@ -29,4 +29,6 @@ public class BarCodeParameters
     public int BarWidth { get; set; } = 1;
     /// <summary>Detect and crop letterbox and pillarbox bars.</summary>
     public bool RemoveBlackBars { get; set; }
+    /// <summary>The part of the film to draw; null for all of it.</summary>
+    public FilmRange Range { get; set; }
 }
