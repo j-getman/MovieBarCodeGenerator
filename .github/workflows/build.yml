@@ -19,6 +19,16 @@ jobs:
       - name: Build
         run: msbuild MovieBarCodeGenerator.sln -restore -m -p:Configuration=Release
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MovieBarCodeGenerator
+          path: MovieBarCodeGenerator/bin/Release/
+          if-no-files-found: error
+
+      # The solution leaves the tests out of its Release configuration.
+      - name: Build the tests
+        run: msbuild MovieBarCodeGenerator.Tests\MovieBarCodeGenerator.Tests.csproj -restore -p:Configuration=Release -p:SolutionDir=${{ github.workspace }}\
+
       - name: Get FFmpeg for the tests
         shell: pwsh
         run: |
@@ -29,9 +39,3 @@ jobs:
 
       - name: Test
         run: dotnet vstest MovieBarCodeGenerator.Tests\bin\Release\MovieBarCodeGenerator.Tests.dll --TestAdapterPath:MovieBarCodeGenerator.Tests\bin\Release
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MovieBarCodeGenerator
-          path: MovieBarCodeGenerator/bin/Release/
-          if-no-files-found: error
