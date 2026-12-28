@@ -58,6 +58,9 @@ public class AnalysisSettings
 
     public bool RemoveBlackBars { get; set; }
 
+    /// <summary>Only decode keyframes: much faster, each sample shows the keyframe nearest to it.</summary>
+    public bool KeyframesOnly { get; set; }
+
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
-    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}";
+    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}";
 }

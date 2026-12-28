@@ -130,6 +130,12 @@ public class FfmpegWrapper
         }
     }
 
+    /// <summary>
+    /// The last keyframe can be far from the end of the film: repeat it, so that the fps filter
+    /// still returns enough images.
+    /// </summary>
+    internal static string KeyframePadding(double length) => $"tpad=stop_mode=clone:stop_duration={length.ToInvariantString()}";
+
     public MediaInfo GetMediaInfo(string inputPath, CancellationToken cancellationToken, Action<string> log = null)
     {
         log?.Invoke("Getting input duration from FFmpeg...");
@@ -229,7 +235,7 @@ public class FfmpegWrapper
         return false;
     }
 
-    public IEnumerable<BitmapStream> GetImagesFromMedia(string inputPath, int frameCount, CancellationToken cancellationToken, Action<string> log = null, bool autoToneMapHDR = true, bool removeBlackBars = false, FilmRange range = null)
+    public IEnumerable<BitmapStream> GetImagesFromMedia(string inputPath, int frameCount, CancellationToken cancellationToken, Action<string> log = null, bool autoToneMapHDR = true, bool removeBlackBars = false, FilmRange range = null, bool keyframesOnly = false)
     {
         var mediaInfo = GetMediaInfo(inputPath, cancellationToken, log);
 
@@ -244,7 +250,12 @@ public class FfmpegWrapper
         // https://web.archive.org/web/20190722004804/https://stevens.li/guides/video/converting-hdr-to-sdr-with-ffmpeg/
         var hdrToSdrFilter = "zscale=transfer=linear:npl=100,format=gbrpf32le,zscale=primaries=bt709,tonemap=tonemap=hable,zscale=transfer=bt709:matrix=bt709:range=tv,format=yuv420p";
 
+        var length = range?.Length ?? mediaInfo.Duration.TotalSeconds;
         var vfilters = new List<string> { fpsFilter };
+        if (keyframesOnly)
+        {
+            vfilters.Insert(0, KeyframePadding(length));
+        }
 
         if (removeBlackBars)
         {
@@ -263,7 +274,10 @@ public class FfmpegWrapper
 
         // Output a raw stream of bitmap images taken at the specified frequency
         var seek = range == null ? "" : $"-ss {range.Start.ToInvariantString()} -t {range.Length.ToInvariantString()} ";
-        var args = $"{seek}-i {ProcessArguments.Quote(inputPath)} -vf \"{string.Join(",", vfilters)}\" -c:v bmp -f rawvideo -an -";
+        var skip = keyframesOnly ? "-skip_frame nokey " : "";
+        // The padding filter never ends by itself, so ask for the exact number of images.
+        var limit = keyframesOnly ? $"-frames:v {frameCount} " : "";
+        var args = $"{skip}{seek}-i {ProcessArguments.Quote(inputPath)} -vf \"{string.Join(",", vfilters)}\" {limit}-c:v bmp -f rawvideo -an -";
 
         log?.Invoke($"FFmpeg arguments: {args}");
 

@@ -100,6 +100,10 @@ This parameter can be set multiple times.",
             "Detect and remove black bars (letterbox, pillarbox).\nDefaults to False.",
             x => arguments.RemoveBlackBars = x != null);
 
+        options.Add("fast",
+            "Only decode keyframes. Much faster, but each bar shows the keyframe nearest to it.\nDefaults to False.",
+            x => arguments.Fast = x != null);
+
         options.Add("trim-start=",
             "Leave out the beginning of the film: seconds, m:ss or h:mm:ss.",
             x => arguments.RawTrimStart = x);
@@ -232,6 +236,7 @@ This parameter can be set multiple times.",
         }
 
         parameters.RemoveBlackBars = arguments.RemoveBlackBars;
+        parameters.KeyframesOnly = arguments.Fast;
         try
         {
             parameters.Range = await Task.Run(() => GetRange(arguments, parameters));
@@ -296,7 +301,11 @@ This parameter can be set multiple times.",
 
     private MovieAnalysis Analyse(RawArguments arguments, BarCodeParameters parameters)
     {
-        var settings = new AnalysisSettings { RemoveBlackBars = parameters.RemoveBlackBars };
+        var settings = new AnalysisSettings
+        {
+            RemoveBlackBars = parameters.RemoveBlackBars,
+            KeyframesOnly = parameters.KeyframesOnly,
+        };
         if (arguments.RawSamples != null)
         {
             if (!int.TryParse(arguments.RawSamples, out var samples) || samples < 1 || samples > 100000)
@@ -434,6 +443,7 @@ class RawArguments
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
     public bool RemoveBlackBars { get; set; }
+    public bool Fast { get; set; }
     public string RawTrimStart { get; set; }
     public string RawTrimEnd { get; set; }
     public bool SkipCredits { get; set; }

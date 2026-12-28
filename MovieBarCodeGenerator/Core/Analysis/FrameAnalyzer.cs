@@ -62,9 +62,11 @@ public class FrameAnalyzer
         analysis.ThumbnailWidth = aspect >= 1 ? ThumbnailLongSide : Math.Max(2, (int)Math.Round(ThumbnailLongSide * aspect));
         analysis.ThumbnailHeight = Math.Max(2, (int)Math.Round(analysis.ThumbnailWidth / aspect));
 
-        var args = BuildArguments(inputPath, count / duration, crop);
+        var args = BuildArguments(inputPath, count / duration, duration, crop, settings.KeyframesOnly);
         log?.Invoke($"FFmpeg arguments: {args}");
 
+        byte[] previousFrame = null;
+        AnalysisSample previous = null;
         foreach (var frame in _ffmpeg.ReadRawFrames(args, FrameWidth * MovieAnalysis.Rows * 3, cancellationToken))
         {
             if (analysis.Samples.Count >= count)
@@ -72,7 +74,16 @@ public class FrameAnalyzer
                 continue; // drain the pipe so FFmpeg can exit normally
             }
 
-            var sample = Reduce(frame, analysis.ThumbnailWidth, analysis.ThumbnailHeight);
+            // Repeated frames (short films, keyframes only) are reduced once.
+            var repeated = previous != null && SameBytes(frame, previousFrame);
+            var sample = repeated
+                ? new AnalysisSample { Column = previous.Column, Slit = previous.Slit, Thumbnail = previous.Thumbnail }
+                : Reduce(frame, analysis.ThumbnailWidth, analysis.ThumbnailHeight);
+            previous = sample;
+            if (!repeated)
+            {
+                previousFrame = (byte[])frame.Clone();
+            }
             sample.Time = analysis.Samples.Count * step;
             analysis.Samples.Add(sample);
             progress?.Report((double)analysis.Samples.Count / count);
@@ -86,17 +97,29 @@ public class FrameAnalyzer
         return analysis;
     }
 
-    private static string BuildArguments(string inputPath, double fps, CropRectangle crop)
+    private static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, bool keyframesOnly)
     {
         // One output frame holds the squeezed picture and, glued to its right, the centre slit.
         var cropFilter = crop == null ? "" : crop.ToFilter() + ",";
-        var graph = $"[0:V:0]fps={fps.ToInvariantString()},{cropFilter}split=2[p][s];"
+        var padding = keyframesOnly ? FfmpegWrapper.KeyframePadding(duration) + "," : "";
+        var skip = keyframesOnly ? "-skip_frame nokey " : "";
+        var graph = $"[0:V:0]{padding}fps={fps.ToInvariantString()},{cropFilter}split=2[p][s];"
             + $"[p]scale={SqueezedWidth}:{MovieAnalysis.Rows}:flags=area[p1];"
             + $"[s]crop={SlitWidth}:ih,scale={SlitWidth}:{MovieAnalysis.Rows}:flags=area[s1];"
             + "[p1][s1]hstack,format=rgb24[out]";
 
-        return $"-nostdin -hide_banner -nostats -loglevel error -i {ProcessArguments.Quote(inputPath)}"
+        return $"-nostdin -hide_banner -nostats -loglevel error {skip}-i {ProcessArguments.Quote(inputPath)}"
             + $" -filter_complex {ProcessArguments.Quote(graph)} -map [out] -f rawvideo -pix_fmt rgb24 -";
+    }
+
+    private static bool SameBytes(byte[] a, byte[] b)
+    {
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (a[i] != b[i])
+                return false;
+        }
+        return true;
     }
 
     private static AnalysisSample Reduce(byte[] frame, int thumbnailWidth, int thumbnailHeight)

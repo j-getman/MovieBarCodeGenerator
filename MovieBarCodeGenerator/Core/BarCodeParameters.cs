@@ -31,4 +31,6 @@ public class BarCodeParameters
     public bool RemoveBlackBars { get; set; }
     /// <summary>The part of the film to draw; null for all of it.</summary>
     public FilmRange Range { get; set; }
+    /// <summary>Only decode keyframes: much faster, less exact.</summary>
+    public bool KeyframesOnly { get; set; }
 }
