@@ -1,0 +1,152 @@
+//Copyright 2026 MovieBarCodeGenerator contributors
+
+//This file is part of MovieBarCodeGenerator.
+
+//This program is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+
+//This program is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+
+//You should have received a copy of the GNU General Public License
+//along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+using System.Collections.Generic;
+using System.Threading;
+
+namespace MovieBarCodeGenerator.Core.Analysis;
+
+public class FrameAnalyzer
+{
+    private const int SqueezedWidth = 256;
+    private const int SlitWidth = 2;
+    private const int FrameWidth = SqueezedWidth + SlitWidth;
+    private const int ThumbnailLongSide = 192;
+
+    private readonly FfmpegWrapper _ffmpeg;
+
+    public FrameAnalyzer(FfmpegWrapper ffmpeg) => _ffmpeg = ffmpeg;
+
+    public MovieAnalysis Analyze(
+        string inputPath,
+        AnalysisSettings settings,
+        CancellationToken cancellationToken,
+        IProgress<double> progress = null,
+        Action<string> log = null)
+    {
+        var mediaInfo = _ffmpeg.GetMediaInfo(inputPath, cancellationToken, log);
+        if (mediaInfo.Width <= 0 || mediaInfo.Height <= 0)
+        {
+            throw new FormatException("Could not parse the video size.");
+        }
+
+        var duration = mediaInfo.Duration.TotalSeconds;
+        var count = settings.SampleCount;
+        var step = duration / count;
+
+        var analysis = new MovieAnalysis
+        {
+            Duration = duration,
+            PictureWidth = mediaInfo.Width,
+            PictureHeight = mediaInfo.Height,
+        };
+        var aspect = (double)analysis.PictureWidth / analysis.PictureHeight * mediaInfo.SampleAspectRatio;
+        analysis.ThumbnailWidth = aspect >= 1 ? ThumbnailLongSide : Math.Max(2, (int)Math.Round(ThumbnailLongSide * aspect));
+        analysis.ThumbnailHeight = Math.Max(2, (int)Math.Round(analysis.ThumbnailWidth / aspect));
+
+        var args = BuildArguments(inputPath, count / duration);
+        log?.Invoke($"FFmpeg arguments: {args}");
+
+        foreach (var frame in _ffmpeg.ReadRawFrames(args, FrameWidth * MovieAnalysis.Rows * 3, cancellationToken))
+        {
+            if (analysis.Samples.Count >= count)
+            {
+                continue; // drain the pipe so FFmpeg can exit normally
+            }
+
+            var sample = Reduce(frame, analysis.ThumbnailWidth, analysis.ThumbnailHeight);
+            sample.Time = analysis.Samples.Count * step;
+            analysis.Samples.Add(sample);
+            progress?.Report((double)analysis.Samples.Count / count);
+        }
+
+        if (analysis.Samples.Count == 0)
+        {
+            throw new InvalidDataException("FFmpeg did not return any frame.");
+        }
+
+        return analysis;
+    }
+
+    private static string BuildArguments(string inputPath, double fps)
+    {
+        // One output frame holds the squeezed picture and, glued to its right, the centre slit.
+        var graph = $"[0:V:0]fps={fps.ToInvariantString()},split=2[p][s];"
+            + $"[p]scale={SqueezedWidth}:{MovieAnalysis.Rows}:flags=area[p1];"
+            + $"[s]crop={SlitWidth}:ih,scale={SlitWidth}:{MovieAnalysis.Rows}:flags=area[s1];"
+            + "[p1][s1]hstack,format=rgb24[out]";
+
+        return $"-nostdin -hide_banner -nostats -loglevel error -i {ProcessArguments.Quote(inputPath)}"
+            + $" -filter_complex {ProcessArguments.Quote(graph)} -map [out] -f rawvideo -pix_fmt rgb24 -";
+    }
+
+    private static AnalysisSample Reduce(byte[] frame, int thumbnailWidth, int thumbnailHeight)
+    {
+        var column = new ushort[MovieAnalysis.Rows * 3];
+        var slit = new byte[MovieAnalysis.Rows * 3];
+
+        for (int y = 0; y < MovieAnalysis.Rows; y++)
+        {
+            var row = y * FrameWidth * 3;
+            for (int c = 0; c < 3; c++)
+            {
+                float sum = 0;
+                for (int x = 0; x < SqueezedWidth; x++)
+                {
+                    sum += ColorSpaces.ToLinear(frame[row + x * 3 + c]);
+                }
+                column[y * 3 + c] = (ushort)(sum / SqueezedWidth * 65535 + 0.5f);
+                slit[y * 3 + c] = frame[row + SqueezedWidth * 3 + c];
+            }
+        }
+
+        return new AnalysisSample
+        {
+            Column = column,
+            Slit = slit,
+            Thumbnail = Shrink(frame, thumbnailWidth, thumbnailHeight),
+        };
+    }
+
+    private static byte[] Shrink(byte[] frame, int width, int height)
+    {
+        var result = new byte[width * height * 3];
+        for (int y = 0; y < height; y++)
+        {
+            int y0 = y * MovieAnalysis.Rows / height;
+            int y1 = Math.Max(y0 + 1, (y + 1) * MovieAnalysis.Rows / height);
+            for (int x = 0; x < width; x++)
+            {
+                int x0 = x * SqueezedWidth / width;
+                int x1 = Math.Max(x0 + 1, (x + 1) * SqueezedWidth / width);
+                for (int c = 0; c < 3; c++)
+                {
+                    int sum = 0;
+                    for (int sy = y0; sy < y1; sy++)
+                    {
+                        for (int sx = x0; sx < x1; sx++)
+                        {
+                            sum += frame[(sy * FrameWidth + sx) * 3 + c];
+                        }
+                    }
+                    result[(y * width + x) * 3 + c] = (byte)(sum / ((y1 - y0) * (x1 - x0)));
+                }
+            }
+        }
+        return result;
+    }
+}

@@ -18,6 +18,8 @@
 
 using Mono.Options;
 using MovieBarCodeGenerator.Core;
+using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Rendering;
 using PhotoSauce.MagicScaler;
 using System.Collections.Generic;
 using System.Drawing;
@@ -80,7 +82,7 @@ This parameter can be set multiple times.",
 
         options.Add("normal",
             "Generate a normal barcode.\nDefaults to True.\n(Use --normal- to set it to False)",
-            x => arguments.GenerateNormal = x != null);
+            x => { arguments.GenerateNormal = x != null; arguments.NormalSpecified = true; });
 
         options.Add("normal-smoothed",
             "Generate a normal smoothed barcode.\nDefaults to False.",
@@ -94,6 +96,24 @@ This parameter can be set multiple times.",
             "Generate a legacy smoothed barcode.\nDefaults to False.",
             x => arguments.GenerateLegacySmoothed = x != null);
 
+        options.Add("style=",
+            "Also generate these styles from a cached analysis of the film (comma separated, or 'all'): "
+            + string.Join(", ", StyleCatalog.All.Select(x => x.Name))
+            + ".\nThe normal barcode is then only generated if --normal is given.",
+            x => arguments.RawStyles = arguments.RawStyles == null ? x : arguments.RawStyles + "," + x);
+
+        options.Add("samples=",
+            $"Number of frames sampled for --style. Default: {AnalysisSettings.DefaultSampleCount}",
+            x => arguments.RawSamples = x);
+
+        options.Add("cache-dir=",
+            "Where analyses are cached. Default: a folder in the local application data.",
+            x => arguments.CacheDirectory = x);
+
+        options.Add("no-cache",
+            "Do not read or write the analysis cache.",
+            x => arguments.NoCache = true);
+
         try
         {
             options.Parse(args);
@@ -103,6 +123,20 @@ This parameter can be set multiple times.",
             Console.WriteLine($"Error: {ex.Message}\n");
             ShowHelp(options);
             return;
+        }
+
+        try
+        {
+            arguments.Styles = StyleCatalog.Parse(arguments.RawStyles ?? "");
+        }
+        catch (ArgumentException ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}\n");
+            return;
+        }
+        if (arguments.Styles.Any() && !arguments.NormalSpecified)
+        {
+            arguments.GenerateNormal = false;
         }
 
         if (arguments.RawHeight == null)
@@ -154,7 +188,7 @@ This parameter can be set multiple times.",
         if (arguments.GenerateLegacySmoothed)
             generators.Add(GdiBarGenerator.CreateLegacy(average: true));
 
-        if (!generators.Any())
+        if (!generators.Any() && !arguments.Styles.Any())
         {
             Console.WriteLine("No generator.");
             return;
@@ -178,6 +212,16 @@ This parameter can be set multiple times.",
         catch (ParameterValidationException ex)
         {
             Console.Error.WriteLine($"Invalid parameters: {ex.Message}");
+            return;
+        }
+
+        if (arguments.Styles.Any())
+        {
+            await Task.Run(() => GenerateStyles(arguments, parameters));
+        }
+
+        if (!generators.Any())
+        {
             return;
         }
 
@@ -223,6 +267,80 @@ This parameter can be set multiple times.",
         }
     }
 
+    private void GenerateStyles(RawArguments arguments, BarCodeParameters parameters)
+    {
+        var outputs = new List<(IAnalysisRenderer Style, string Path)>();
+        foreach (var style in arguments.Styles)
+        {
+            var path = StyleOutputPath.Get(arguments.RawOutput, parameters.InputPath, style.FileNameSuffix);
+            if (File.Exists(path) && !arguments.Overwrite)
+            {
+                Console.WriteLine($"WARNING: skipped output file '{path}' because it already exists.");
+            }
+            else
+            {
+                outputs.Add((style, path));
+            }
+        }
+        if (!outputs.Any())
+        {
+            return;
+        }
+
+        var settings = new AnalysisSettings();
+        if (arguments.RawSamples != null)
+        {
+            if (!int.TryParse(arguments.RawSamples, out var samples) || samples < 1 || samples > 100000)
+            {
+                Console.Error.WriteLine("Invalid parameters: Invalid sample count.");
+                return;
+            }
+            settings.SampleCount = samples;
+        }
+
+        var cache = arguments.NoCache ? null : new AnalysisCache(arguments.CacheDirectory);
+        var lastPercent = -10;
+        var progress = new SynchronousProgress(x =>
+        {
+            var percent = (int)(x * 100);
+            if (percent >= lastPercent + 10)
+            {
+                lastPercent = percent;
+                Console.WriteLine($"Analysing: {percent}%");
+            }
+        });
+        var analysis = new AnalysisProvider(_ffmpegWrapper, cache)
+            .GetAnalysis(parameters.InputPath, settings, CancellationToken.None, progress, x => Console.WriteLine(x));
+
+        var renderSettings = new RenderSettings
+        {
+            Width = parameters.Width,
+            Height = parameters.Height ?? analysis.PictureHeight,
+            BarWidth = parameters.BarWidth,
+        };
+
+        foreach (var (style, path) in outputs)
+        {
+            try
+            {
+                using var bitmap = style.Render(analysis, renderSettings).ToBitmap();
+                bitmap.Save(path);
+                Console.WriteLine($"File '{path}' saved successfully!");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Unable to save the image: {ex}");
+            }
+        }
+    }
+
+    private class SynchronousProgress : IProgress<double>
+    {
+        private readonly Action<double> _handler;
+        public SynchronousProgress(Action<double> handler) => _handler = handler;
+        public void Report(double value) => _handler(value);
+    }
+
     private static void ShowHelp(OptionSet options)
     {
         var executingAssembly = Assembly.GetExecutingAssembly();
@@ -251,6 +369,13 @@ class RawArguments
     public string RawHeight { get; set; } = null;
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
+
+    public string RawStyles { get; set; }
+    public IReadOnlyList<IAnalysisRenderer> Styles { get; set; }
+    public string RawSamples { get; set; }
+    public string CacheDirectory { get; set; }
+    public bool NoCache { get; set; }
+    public bool NormalSpecified { get; set; }
 
     public bool GenerateNormal { get; set; } = true;
     public bool GenerateNormalSmoothed { get; set; }

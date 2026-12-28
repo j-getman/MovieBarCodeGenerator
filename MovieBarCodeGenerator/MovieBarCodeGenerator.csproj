@@ -64,6 +64,18 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="Core\Analysis\ColorSpaces.cs" />
+    <Compile Include="Core\Analysis\MovieAnalysis.cs" />
+    <Compile Include="Core\Analysis\FrameAnalyzer.cs" />
+    <Compile Include="Core\Analysis\AnalysisCache.cs" />
+    <Compile Include="Core\Analysis\AnalysisProvider.cs" />
+    <Compile Include="Core\Rendering\PixelImage.cs" />
+    <Compile Include="Core\Rendering\PixelImageExtensions.cs" />
+    <Compile Include="Core\Rendering\IAnalysisRenderer.cs" />
+    <Compile Include="Core\Rendering\Timeline.cs" />
+    <Compile Include="Core\Rendering\ColumnsRenderer.cs" />
+    <Compile Include="Core\Rendering\StyleCatalog.cs" />
+    <Compile Include="Core\Rendering\StyleOutputPath.cs" />
     <Compile Include="FileSystemService.cs" />
     <Compile Include="GUI\AboutBox.cs">
       <SubType>Form</SubType>

@@ -71,6 +71,64 @@ public class FfmpegWrapper
         }
     }
 
+    /// <summary>
+    /// Run FFmpeg and return its standard output cut into frames of <paramref name="frameSize"/> bytes.
+    /// The same buffer is returned every time.
+    /// </summary>
+    public IEnumerable<byte[]> ReadRawFrames(string args, int frameSize, CancellationToken cancellationToken)
+    {
+        var process = StartFfmpegInstance(args, redirectError: true);
+        var lastErrors = new Queue<string>();
+        process.ErrorDataReceived += (s, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data))
+                return;
+            lock (lastErrors)
+            {
+                lastErrors.Enqueue(e.Data);
+                if (lastErrors.Count > 10)
+                    lastErrors.Dequeue();
+            }
+        };
+        process.BeginErrorReadLine();
+
+        try
+        {
+            using var registration = cancellationToken.Register(() => TryKill(process));
+            var output = process.StandardOutput.BaseStream;
+            var frame = new byte[frameSize];
+            while (true)
+            {
+                var filled = 0;
+                int read;
+                while (filled < frameSize && (read = output.Read(frame, filled, frameSize - filled)) > 0)
+                {
+                    filled += read;
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (filled < frameSize)
+                    break;
+                yield return frame;
+            }
+
+            process.WaitForExit();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (process.ExitCode != 0)
+            {
+                lock (lastErrors)
+                {
+                    throw new Exception("FFmpeg failed: " + string.Join(Environment.NewLine, lastErrors));
+                }
+            }
+        }
+        finally
+        {
+            // Also reached when the caller stops reading early.
+            TryKill(process);
+            process.Dispose();
+        }
+    }
+
     public MediaInfo GetMediaInfo(string inputPath, CancellationToken cancellationToken, Action<string> log = null)
     {
         log?.Invoke("Getting input duration from FFmpeg...");
@@ -111,6 +169,38 @@ public class FfmpegWrapper
                 // TODO: maybe add bt2100 if/when ffmpeg supports it?
                 var match = Regex.Match(output, @"Video: .*?bt2020");
                 result.IsHDR = match.Success;
+            }
+
+            {
+                // The first real video stream (cover pictures are streams too).
+                var line = output.Split('\n').FirstOrDefault(x => x.Contains("Video: ") && !x.Contains("(attached pic)"));
+                var size = line == null ? Match.Empty : Regex.Match(line, @", (\d{2,})x(\d{2,})[ ,\[]");
+                if (line != null && !size.Success)
+                {
+                    size = Regex.Match(line, @", (\d+)x(\d+)(?:[ ,\[]|\s*$)");
+                }
+                if (size.Success)
+                {
+                    result.Width = int.Parse(size.Groups[1].Value);
+                    result.Height = int.Parse(size.Groups[2].Value);
+                    var sar = Regex.Match(line, @"SAR (\d+):(\d+)");
+                    if (sar.Success && int.Parse(sar.Groups[1].Value) > 0 && int.Parse(sar.Groups[2].Value) > 0)
+                    {
+                        result.SampleAspectRatio = double.Parse(sar.Groups[1].Value) / double.Parse(sar.Groups[2].Value);
+                    }
+
+                    // FFmpeg rotates the picture by itself, so report the size as displayed.
+                    var rotation = Regex.Match(output, @"rotation of (-?\d+)(?:\.\d+)? degrees|rotate\s*:\s*(\d+)");
+                    if (rotation.Success)
+                    {
+                        var degrees = int.Parse(rotation.Groups[1].Success ? rotation.Groups[1].Value : rotation.Groups[2].Value);
+                        if (Math.Abs(degrees) % 180 == 90)
+                        {
+                            (result.Width, result.Height) = (result.Height, result.Width);
+                            result.SampleAspectRatio = 1 / result.SampleAspectRatio;
+                        }
+                    }
+                }
             }
 
             return result;
@@ -194,4 +284,8 @@ public class MediaInfo
 {
     public TimeSpan Duration { get; internal set; }
     public bool IsHDR { get; internal set; }
+    /// <summary>Picture size as displayed (after rotation). 0 if unknown.</summary>
+    public int Width { get; internal set; }
+    public int Height { get; internal set; }
+    public double SampleAspectRatio { get; internal set; } = 1;
 }
