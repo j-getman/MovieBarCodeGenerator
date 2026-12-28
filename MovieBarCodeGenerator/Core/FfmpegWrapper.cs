@@ -75,7 +75,7 @@ public class FfmpegWrapper
     {
         log?.Invoke("Getting input duration from FFmpeg...");
 
-        var args = $"-i \"{inputPath}\"";
+        var args = $"-i {ProcessArguments.Quote(inputPath)}";
 
         var process = StartFfmpegInstance(args, redirectError: true);
 
@@ -162,7 +162,7 @@ public class FfmpegWrapper
         }
 
         // Output a raw stream of bitmap images taken at the specified frequency
-        var args = $"-i \"{inputPath}\" -vf \"{string.Join(",", vfilters)}\" -c:v bmp -f rawvideo -an -";
+        var args = $"-i {ProcessArguments.Quote(inputPath)} -vf \"{string.Join(",", vfilters)}\" -c:v bmp -f rawvideo -an -";
 
         log?.Invoke($"FFmpeg arguments: {args}");
 

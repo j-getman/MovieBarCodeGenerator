@@ -63,6 +63,7 @@
     <Compile Include="Core\GdiBarGenerator.cs" />
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
+    <Compile Include="Core\ProcessArguments.cs" />
     <Compile Include="FileSystemService.cs" />
     <Compile Include="GUI\AboutBox.cs">
       <SubType>Form</SubType>
