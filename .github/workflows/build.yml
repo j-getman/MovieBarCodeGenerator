@@ -1,0 +1,37 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build
+        run: msbuild MovieBarCodeGenerator.sln -restore -m -p:Configuration=Release
+
+      - name: Get FFmpeg for the tests
+        shell: pwsh
+        run: |
+          choco install ffmpeg --no-progress -y
+          # The exe on the PATH is only a launcher: copy the real one.
+          $ffmpeg = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $ffmpeg.FullName MovieBarCodeGenerator.Tests\ffmpeg.exe
+
+      - name: Test
+        run: dotnet vstest MovieBarCodeGenerator.Tests\bin\Release\MovieBarCodeGenerator.Tests.dll --TestAdapterPath:MovieBarCodeGenerator.Tests\bin\Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MovieBarCodeGenerator
+          path: MovieBarCodeGenerator/bin/Release/
+          if-no-files-found: error

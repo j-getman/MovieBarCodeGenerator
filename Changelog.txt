@@ -1,3 +1,15 @@
+Unreleased
+------------------------
+- [added] "Explore" window: analyse a film once, then preview styles and sizes, with the time and frame under the mouse.
+- [added] Styles drawn from the cached analysis: columns, smooth, palette, rings, spiral, strata, ridgeline, slit scan, shots (--style).
+- [added] Season poster and two film comparison (--poster, --compare, --heading).
+- [added] Size presets, paper sizes and DPI (--size, --dpi).
+- [added] Black bar removal (--crop; enabled by default in the window, which changes its output for letterboxed films).
+- [added] Trimming and optional credit skipping (--trim-start, --trim-end, --skip-credits).
+- [added] Keyframe only mode (--fast).
+- [changed] PQ and HLG videos are detected by their transfer function, even without bt2020 primaries.
+- [fixed] Input file names containing quotes are passed to FFmpeg correctly.
+
 Version 2.1, 2025-06-15
 ------------------------
 - [added] Limited support for auto conversion of HDR videos to SDR barcodes. (Even though starting from an already SDR video will give better results)
