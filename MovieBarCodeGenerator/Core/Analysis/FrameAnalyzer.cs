@@ -44,6 +44,10 @@ public class FrameAnalyzer
             throw new FormatException("Could not parse the video size.");
         }
 
+        var crop = settings.RemoveBlackBars
+            ? new CropDetector(_ffmpeg).Detect(inputPath, mediaInfo, cancellationToken, log)
+            : null;
+
         var duration = mediaInfo.Duration.TotalSeconds;
         var count = settings.SampleCount;
         var step = duration / count;
@@ -51,14 +55,14 @@ public class FrameAnalyzer
         var analysis = new MovieAnalysis
         {
             Duration = duration,
-            PictureWidth = mediaInfo.Width,
-            PictureHeight = mediaInfo.Height,
+            PictureWidth = crop?.Width ?? mediaInfo.Width,
+            PictureHeight = crop?.Height ?? mediaInfo.Height,
         };
         var aspect = (double)analysis.PictureWidth / analysis.PictureHeight * mediaInfo.SampleAspectRatio;
         analysis.ThumbnailWidth = aspect >= 1 ? ThumbnailLongSide : Math.Max(2, (int)Math.Round(ThumbnailLongSide * aspect));
         analysis.ThumbnailHeight = Math.Max(2, (int)Math.Round(analysis.ThumbnailWidth / aspect));
 
-        var args = BuildArguments(inputPath, count / duration);
+        var args = BuildArguments(inputPath, count / duration, crop);
         log?.Invoke($"FFmpeg arguments: {args}");
 
         foreach (var frame in _ffmpeg.ReadRawFrames(args, FrameWidth * MovieAnalysis.Rows * 3, cancellationToken))
@@ -82,10 +86,11 @@ public class FrameAnalyzer
         return analysis;
     }
 
-    private static string BuildArguments(string inputPath, double fps)
+    private static string BuildArguments(string inputPath, double fps, CropRectangle crop)
     {
         // One output frame holds the squeezed picture and, glued to its right, the centre slit.
-        var graph = $"[0:V:0]fps={fps.ToInvariantString()},split=2[p][s];"
+        var cropFilter = crop == null ? "" : crop.ToFilter() + ",";
+        var graph = $"[0:V:0]fps={fps.ToInvariantString()},{cropFilter}split=2[p][s];"
             + $"[p]scale={SqueezedWidth}:{MovieAnalysis.Rows}:flags=area[p1];"
             + $"[s]crop={SlitWidth}:ih,scale={SlitWidth}:{MovieAnalysis.Rows}:flags=area[s1];"
             + "[p1][s1]hstack,format=rgb24[out]";

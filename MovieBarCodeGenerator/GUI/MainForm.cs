@@ -164,6 +164,8 @@ public partial class MainForm : Form
             return;
         }
 
+        parameters.RemoveBlackBars = removeBlackBarsCheckBox.Checked;
+
         AppendLog($@"Barcode generation starting...
 Input: '{parameters.InputPath}'
 Output: {string.Join(", ", parameters.GeneratorOutputPaths.Select(x => $"'{x.Value}'"))}

@@ -51,6 +51,7 @@
             this.imageHeightTextBox = new System.Windows.Forms.TextBox();
             this.label3 = new System.Windows.Forms.Label();
             this.imageWidthTextBox = new System.Windows.Forms.TextBox();
+            this.removeBlackBarsCheckBox = new System.Windows.Forms.CheckBox();
             this.progressBar1 = new System.Windows.Forms.ProgressBar();
             this.aboutButton = new System.Windows.Forms.Button();
             this.toolTip1 = new System.Windows.Forms.ToolTip(this.components);
@@ -156,6 +157,7 @@
             // 
             this.groupBox2.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
+            this.groupBox2.Controls.Add(this.removeBlackBarsCheckBox);
             this.groupBox2.Controls.Add(this.generatorInfoBody);
             this.groupBox2.Controls.Add(this.label9);
             this.groupBox2.Controls.Add(this.label8);
@@ -300,6 +302,18 @@
             this.imageWidthTextBox.Text = "1000";
             this.imageWidthTextBox.KeyUp += new System.Windows.Forms.KeyEventHandler(this.imageWidthTextBox_KeyUp);
             // 
+            // removeBlackBarsCheckBox
+            // 
+            this.removeBlackBarsCheckBox.AutoSize = true;
+            this.removeBlackBarsCheckBox.Checked = true;
+            this.removeBlackBarsCheckBox.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.removeBlackBarsCheckBox.Location = new System.Drawing.Point(381, 39);
+            this.removeBlackBarsCheckBox.Name = "removeBlackBarsCheckBox";
+            this.removeBlackBarsCheckBox.Size = new System.Drawing.Size(116, 17);
+            this.removeBlackBarsCheckBox.TabIndex = 11;
+            this.removeBlackBarsCheckBox.Text = "Remove black bars";
+            this.removeBlackBarsCheckBox.UseVisualStyleBackColor = true;
+            // 
             // progressBar1
             // 
             this.progressBar1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
@@ -397,6 +411,7 @@
         private System.Windows.Forms.TextBox imageHeightTextBox;
         private System.Windows.Forms.Label label3;
         private System.Windows.Forms.TextBox imageWidthTextBox;
+        private System.Windows.Forms.CheckBox removeBlackBarsCheckBox;
         private System.Windows.Forms.ProgressBar progressBar1;
         private System.Windows.Forms.Button aboutButton;
         private System.Windows.Forms.Label label7;

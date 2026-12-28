@@ -56,6 +56,8 @@ public class AnalysisSettings
 
     public int SampleCount { get; set; } = DefaultSampleCount;
 
+    public bool RemoveBlackBars { get; set; }
+
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
-    public virtual string Describe() => $"samples={SampleCount}";
+    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}";
 }

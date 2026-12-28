@@ -96,6 +96,10 @@ This parameter can be set multiple times.",
             "Generate a legacy smoothed barcode.\nDefaults to False.",
             x => arguments.GenerateLegacySmoothed = x != null);
 
+        options.Add("crop",
+            "Detect and remove black bars (letterbox, pillarbox).\nDefaults to False.",
+            x => arguments.RemoveBlackBars = x != null);
+
         options.Add("style=",
             "Also generate these styles from a cached analysis of the film (comma separated, or 'all'): "
             + string.Join(", ", StyleCatalog.All.Select(x => x.Name))
@@ -215,6 +219,8 @@ This parameter can be set multiple times.",
             return;
         }
 
+        parameters.RemoveBlackBars = arguments.RemoveBlackBars;
+
         if (arguments.Styles.Any())
         {
             await Task.Run(() => GenerateStyles(arguments, parameters));
@@ -287,7 +293,7 @@ This parameter can be set multiple times.",
             return;
         }
 
-        var settings = new AnalysisSettings();
+        var settings = new AnalysisSettings { RemoveBlackBars = parameters.RemoveBlackBars };
         if (arguments.RawSamples != null)
         {
             if (!int.TryParse(arguments.RawSamples, out var samples) || samples < 1 || samples > 100000)
@@ -370,6 +376,7 @@ class RawArguments
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
+    public bool RemoveBlackBars { get; set; }
     public string RawStyles { get; set; }
     public IReadOnlyList<IAnalysisRenderer> Styles { get; set; }
     public string RawSamples { get; set; }

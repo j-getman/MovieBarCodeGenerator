@@ -16,6 +16,7 @@
 //You should have received a copy of the GNU General Public License
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+using MovieBarCodeGenerator.Core.Analysis;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
@@ -228,7 +229,7 @@ public class FfmpegWrapper
         return false;
     }
 
-    public IEnumerable<BitmapStream> GetImagesFromMedia(string inputPath, int frameCount, CancellationToken cancellationToken, Action<string> log = null, bool autoToneMapHDR = true)
+    public IEnumerable<BitmapStream> GetImagesFromMedia(string inputPath, int frameCount, CancellationToken cancellationToken, Action<string> log = null, bool autoToneMapHDR = true, bool removeBlackBars = false)
     {
         var mediaInfo = GetMediaInfo(inputPath, cancellationToken, log);
 
@@ -244,6 +245,15 @@ public class FfmpegWrapper
         var hdrToSdrFilter = "zscale=transfer=linear:npl=100,format=gbrpf32le,zscale=primaries=bt709,tonemap=tonemap=hable,zscale=transfer=bt709:matrix=bt709:range=tv,format=yuv420p";
 
         var vfilters = new List<string> { fpsFilter };
+
+        if (removeBlackBars)
+        {
+            var crop = new CropDetector(this).Detect(inputPath, mediaInfo, cancellationToken, log);
+            if (crop != null)
+            {
+                vfilters.Add(crop.ToFilter());
+            }
+        }
 
         if (mediaInfo.IsHDR && autoToneMapHDR)
         {

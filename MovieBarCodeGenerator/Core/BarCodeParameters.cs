@@ -27,4 +27,6 @@ public class BarCodeParameters
     public int Width { get; set; } = 1000;
     public int? Height { get; set; } = null;
     public int BarWidth { get; set; } = 1;
+    /// <summary>Detect and crop letterbox and pillarbox bars.</summary>
+    public bool RemoveBlackBars { get; set; }
 }
