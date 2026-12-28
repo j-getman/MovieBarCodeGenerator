@@ -64,6 +64,13 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="Core\Analysis\CutDetector.cs" />
+    <Compile Include="Core\Rendering\SlitScanRenderer.cs" />
+    <Compile Include="Core\Rendering\StrataRenderer.cs" />
+    <Compile Include="Core\Rendering\ShotsRenderer.cs" />
+    <Compile Include="Core\Rendering\PaletteRenderer.cs" />
+    <Compile Include="Core\Rendering\PolarRenderer.cs" />
+    <Compile Include="Core\Rendering\RidgelineRenderer.cs" />
     <Compile Include="Core\FilmRange.cs" />
     <Compile Include="Core\Analysis\CreditsDetector.cs" />
     <Compile Include="Core\Analysis\CropDetector.cs" />

@@ -25,6 +25,13 @@ public static class StyleCatalog
     {
         new ColumnsRenderer(smoothed: false),
         new ColumnsRenderer(smoothed: true),
+        new PolarRenderer(spiral: false),
+        new PolarRenderer(spiral: true),
+        new PaletteRenderer(),
+        new RidgelineRenderer(),
+        new StrataRenderer(),
+        new ShotsRenderer(),
+        new SlitScanRenderer(),
     };
 
     /// <param name="names">Comma separated style names, or "all".</param>

@@ -1,0 +1,45 @@
+//Copyright 2026 MovieBarCodeGenerator contributors
+
+//This file is part of MovieBarCodeGenerator.
+
+//This program is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+
+//This program is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+
+//You should have received a copy of the GNU General Public License
+//along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+using MovieBarCodeGenerator.Core.Analysis;
+
+namespace MovieBarCodeGenerator.Core.Rendering;
+
+/// <summary>The centre pixel column of real frames, never an average.</summary>
+public class SlitScanRenderer : IAnalysisRenderer
+{
+    public string Name => "slitscan";
+    public string DisplayName => "Slit scan";
+    public string FileNameSuffix => "_" + Name;
+
+    public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
+    {
+        var image = new PixelImage(settings.Width, settings.Height);
+        var timeline = new Timeline(analysis, settings);
+        for (int x = 0; x < settings.Width; x++)
+        {
+            timeline.GetSlice(x, settings.Width, out var first, out var last);
+            var slit = analysis.Samples[(first + last - 1) / 2].Slit;
+            for (int y = 0; y < settings.Height; y++)
+            {
+                var row = (int)((long)y * MovieAnalysis.Rows / settings.Height) * 3;
+                image.Set(x, y, slit[row], slit[row + 1], slit[row + 2]);
+            }
+        }
+        return image;
+    }
+}
