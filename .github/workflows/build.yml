@@ -25,9 +25,9 @@ jobs:
           path: MovieBarCodeGenerator/bin/Release/
           if-no-files-found: error
 
-      # The solution leaves the tests out of its Release configuration.
+      # Release merges the libraries into the exe, which clashes with the tests, so these use Debug.
       - name: Build the tests
-        run: msbuild MovieBarCodeGenerator.Tests\MovieBarCodeGenerator.Tests.csproj -restore -p:Configuration=Release -p:SolutionDir=${{ github.workspace }}\
+        run: msbuild MovieBarCodeGenerator.sln -restore -m -p:Configuration=Debug
 
       - name: Get FFmpeg for the tests
         shell: pwsh
@@ -38,4 +38,4 @@ jobs:
           Copy-Item $ffmpeg.FullName MovieBarCodeGenerator.Tests\ffmpeg.exe
 
       - name: Test
-        run: dotnet vstest MovieBarCodeGenerator.Tests\bin\Release\MovieBarCodeGenerator.Tests.dll --TestAdapterPath:MovieBarCodeGenerator.Tests\bin\Release
+        run: dotnet vstest MovieBarCodeGenerator.Tests\bin\Debug\MovieBarCodeGenerator.Tests.dll --TestAdapterPath:MovieBarCodeGenerator.Tests\bin\Debug
