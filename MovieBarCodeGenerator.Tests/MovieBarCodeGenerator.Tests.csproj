@@ -48,6 +48,7 @@
     <Reference Include="System.Numerics" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AnalysisTests.cs" />
     <Compile Include="CLITests.cs" />
     <Compile Include="DebugTests.cs" />
     <Compile Include="VideoProcessingTests.cs" />
