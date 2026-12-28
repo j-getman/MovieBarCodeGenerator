@@ -64,6 +64,8 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="Core\Rendering\PosterComposer.cs" />
+    <Compile Include="Core\NaturalStringComparer.cs" />
     <Compile Include="Core\OutputSize.cs" />
     <Compile Include="Core\Analysis\CutDetector.cs" />
     <Compile Include="Core\Rendering\SlitScanRenderer.cs" />

@@ -132,6 +132,18 @@ This parameter can be set multiple times.",
             + ".\nThe normal barcode is then only generated if --normal is given.",
             x => arguments.RawStyles = arguments.RawStyles == null ? x : arguments.RawStyles + "," + x);
 
+        options.Add("poster",
+            "Put all the inputs (a season for instance) on one image, one titled barcode each, in the first --style (columns by default).",
+            x => arguments.Poster = x != null);
+
+        options.Add("compare",
+            "Put exactly two inputs face to face on one image, in the first --style (columns by default).",
+            x => arguments.Compare = x != null);
+
+        options.Add("heading=",
+            "Title written at the top of a --poster.",
+            x => arguments.Heading = x);
+
         options.Add("samples=",
             $"Number of frames sampled for --style. Default: {AnalysisSettings.DefaultSampleCount}",
             x => arguments.RawSamples = x);
@@ -187,7 +199,18 @@ This parameter can be set multiple times.",
         var fileSystemService = new FileSystemService();
         var expandedInputFileList = CLIUtils.GetExpandedAndValidatedFilePaths(fileSystemService, allRawInputs, arguments.Recursive).ToList();
 
-        if (expandedInputFileList.Any())
+        if (expandedInputFileList.Any() && (arguments.Poster || arguments.Compare))
+        {
+            try
+            {
+                await Task.Run(() => CreatePoster(arguments, expandedInputFileList));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error: {ex.Message}");
+            }
+        }
+        else if (expandedInputFileList.Any())
         {
             foreach (var file in expandedInputFileList)
             {
@@ -417,6 +440,73 @@ This parameter can be set multiple times.",
         return range.Trim(duration, trimStart, trimEnd);
     }
 
+    private void CreatePoster(RawArguments arguments, List<string> inputs)
+    {
+        if (arguments.Poster && arguments.Compare)
+        {
+            throw new ParameterValidationException("Use either --poster or --compare.");
+        }
+        if (arguments.Compare && inputs.Count != 2)
+        {
+            throw new ParameterValidationException($"--compare needs exactly two inputs, got {inputs.Count}.");
+        }
+        if (arguments.Poster)
+        {
+            inputs = inputs.OrderBy(x => x, NaturalStringComparer.Instance).ToList();
+        }
+
+        var mode = arguments.Compare ? "compare" : "poster";
+        var style = arguments.Styles.FirstOrDefault() ?? StyleCatalog.All[0];
+        // Named after the mode, never after an input: the default is the current directory.
+        var outputPath = StyleOutputPath.Get(arguments.RawOutput?.Trim('"') is { Length: > 0 } x ? x : mode + ".png", "", "");
+        if (File.Exists(outputPath) && !arguments.Overwrite)
+        {
+            Console.WriteLine($"WARNING: skipped output file '{outputPath}' because it already exists.");
+            return;
+        }
+
+        int ParsePositive(string value, string error) =>
+            int.TryParse(value, out var result) && result > 0 ? result : throw new ParameterValidationException(error);
+
+        var width = ParsePositive(arguments.RawWidth, "Invalid output width.");
+        var barWidth = ParsePositive(arguments.RawBarWidth, "Invalid bar width.");
+        var height = arguments.RawHeight != null
+            ? ParsePositive(arguments.RawHeight, "Invalid output height.")
+            : arguments.Compare ? 600 : 80 + 160 * inputs.Count;
+
+        var films = new List<PosterFilm>();
+        foreach (var input in inputs)
+        {
+            Console.WriteLine($"Processing file '{input}':");
+            var parameters = new BarCodeParameters
+            {
+                InputPath = input.Trim('"'),
+                RemoveBlackBars = arguments.RemoveBlackBars,
+                KeyframesOnly = arguments.Fast,
+            };
+            try
+            {
+                var range = GetRange(arguments, parameters);
+                films.Add(new PosterFilm
+                {
+                    Title = Path.GetFileNameWithoutExtension(StyleOutputPath.Get(null, parameters.InputPath, "")),
+                    Analysis = Analyse(arguments, parameters),
+                    Range = range,
+                });
+            }
+            catch (Exception ex) when (!arguments.Compare)
+            {
+                Console.WriteLine($"Error processing file '{input}': {ex.Message}\nSkipping file...");
+            }
+        }
+
+        using var bitmap = arguments.Compare
+            ? PosterComposer.Compare(films[0], films[1], style, width, height, barWidth)
+            : PosterComposer.Poster(films, style, width, height, barWidth, arguments.Heading);
+        Save(bitmap, outputPath, arguments.Dpi);
+        Console.WriteLine($"File '{outputPath}' saved successfully!");
+    }
+
     private void GenerateStyles(RawArguments arguments, BarCodeParameters parameters)
     {
         var outputs = new List<(IAnalysisRenderer Style, string Path)>();
@@ -499,6 +589,9 @@ class RawArguments
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
+    public bool Poster { get; set; }
+    public bool Compare { get; set; }
+    public string Heading { get; set; }
     public bool WidthSpecified { get; set; }
     public string RawSize { get; set; }
     public string RawDpi { get; set; }
