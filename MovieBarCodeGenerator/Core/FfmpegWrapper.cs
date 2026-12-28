@@ -29,6 +29,12 @@ public class FfmpegWrapper
 {
     public string FfmpegExecutablePath { get; }
 
+    // Note: tone mapping algorithms have been tested (*cough* *cough* on the Interstellar movie only =°)
+    // and compared to the SDR reference barcode, hable seems to give the closest result.
+    // Warning: this is very slow!
+    // https://web.archive.org/web/20190722004804/https://stevens.li/guides/video/converting-hdr-to-sdr-with-ffmpeg/
+    internal const string HdrToSdrFilter = "zscale=transfer=linear:npl=100,format=gbrpf32le,zscale=primaries=bt709,tonemap=tonemap=hable,zscale=transfer=bt709:matrix=bt709:range=tv,format=yuv420p";
+
     public FfmpegWrapper(string ffmpegExecutablePath)
     {
         FfmpegExecutablePath = ffmpegExecutablePath;
@@ -171,14 +177,6 @@ public class FfmpegWrapper
                 }
             }
             {
-                // bt2020 seems to be the color primary used by all HDR formats...
-                // (We used to just detect 10bits videos here, but it's not enough. A video can be 10bits and still be bt709 and thus SDR)
-                // TODO: maybe add bt2100 if/when ffmpeg supports it?
-                var match = Regex.Match(output, @"Video: .*?bt2020");
-                result.IsHDR = match.Success;
-            }
-
-            {
                 // The first real video stream (cover pictures are streams too).
                 var line = output.Split('\n').FirstOrDefault(x => x.Contains("Video: ") && !x.Contains("(attached pic)"));
                 var size = line == null ? Match.Empty : Regex.Match(line, @", (\d{2,})x(\d{2,})[ ,\[]");
@@ -208,6 +206,18 @@ public class FfmpegWrapper
                         }
                     }
                 }
+            }
+
+            {
+                // bt2020 seems to be the color primary used by all HDR formats...
+                // (We used to just detect 10bits videos here, but it's not enough. A video can be 10bits and still be bt709 and thus SDR)
+                // TODO: maybe add bt2100 if/when ffmpeg supports it?
+                var match = Regex.Match(output, @"Video: .*?bt2020");
+                // The PQ and HLG transfer functions are HDR whatever the primaries are (P3 for instance).
+                var line = output.Split('\n').FirstOrDefault(x => x.Contains("Video: ") && !x.Contains("(attached pic)")) ?? "";
+                var transfer = Regex.Match(line, @"\b(smpte2084|arib-std-b67)\b");
+                result.IsHDR = match.Success || transfer.Success;
+                result.HdrTransfer = transfer.Success ? transfer.Value : null;
             }
 
             return result;
@@ -244,11 +254,6 @@ public class FfmpegWrapper
         var fps = frameCount / (range?.Length ?? mediaInfo.Duration.TotalSeconds);
         var fpsFilter = $"fps={fps.ToInvariantString()}";
 
-        // Note: tone mapping algorithms have been tested (*cough* *cough* on the Interstellar movie only =°)
-        // and compared to the SDR reference barcode, hable seems to give the closest result.
-        // Warning: this is very slow!
-        // https://web.archive.org/web/20190722004804/https://stevens.li/guides/video/converting-hdr-to-sdr-with-ffmpeg/
-        var hdrToSdrFilter = "zscale=transfer=linear:npl=100,format=gbrpf32le,zscale=primaries=bt709,tonemap=tonemap=hable,zscale=transfer=bt709:matrix=bt709:range=tv,format=yuv420p";
 
         var length = range?.Length ?? mediaInfo.Duration.TotalSeconds;
         var vfilters = new List<string> { fpsFilter };
@@ -269,7 +274,7 @@ public class FfmpegWrapper
         if (mediaInfo.IsHDR && autoToneMapHDR)
         {
             log?.Invoke("HDR video detected. Adding tone mapping filter.");
-            vfilters.Add(hdrToSdrFilter);
+            vfilters.Add(HdrToSdrFilter);
         }
 
         // Output a raw stream of bitmap images taken at the specified frequency
@@ -309,6 +314,8 @@ public class MediaInfo
 {
     public TimeSpan Duration { get; internal set; }
     public bool IsHDR { get; internal set; }
+    /// <summary>smpte2084 (PQ), arib-std-b67 (HLG) or null.</summary>
+    public string HdrTransfer { get; internal set; }
     /// <summary>Picture size as displayed (after rotation). 0 if unknown.</summary>
     public int Width { get; internal set; }
     public int Height { get; internal set; }

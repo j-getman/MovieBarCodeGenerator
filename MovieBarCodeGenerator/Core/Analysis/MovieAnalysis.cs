@@ -62,5 +62,5 @@ public class AnalysisSettings
     public bool KeyframesOnly { get; set; }
 
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
-    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}";
+    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}|hdr=1";
 }

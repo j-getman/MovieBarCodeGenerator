@@ -62,7 +62,7 @@ public class FrameAnalyzer
         analysis.ThumbnailWidth = aspect >= 1 ? ThumbnailLongSide : Math.Max(2, (int)Math.Round(ThumbnailLongSide * aspect));
         analysis.ThumbnailHeight = Math.Max(2, (int)Math.Round(analysis.ThumbnailWidth / aspect));
 
-        var args = BuildArguments(inputPath, count / duration, duration, crop, settings.KeyframesOnly);
+        var args = BuildArguments(inputPath, count / duration, duration, crop, settings.KeyframesOnly, mediaInfo.IsHDR);
         log?.Invoke($"FFmpeg arguments: {args}");
 
         byte[] previousFrame = null;
@@ -97,13 +97,17 @@ public class FrameAnalyzer
         return analysis;
     }
 
-    private static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, bool keyframesOnly)
+    private static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, bool keyframesOnly, bool isHdr)
     {
         // One output frame holds the squeezed picture and, glued to its right, the centre slit.
         var cropFilter = crop == null ? "" : crop.ToFilter() + ",";
         var padding = keyframesOnly ? FfmpegWrapper.KeyframePadding(duration) + "," : "";
         var skip = keyframesOnly ? "-skip_frame nokey " : "";
-        var graph = $"[0:V:0]{padding}fps={fps.ToInvariantString()},{cropFilter}split=2[p][s];"
+        // Tone mapping comes before the split: hstack loses the colour tags zscale needs.
+        // HDR pictures are narrowed first, which makes the slit slightly wider than one source pixel
+        // but tone maps far fewer pixels.
+        var toneMapping = isHdr ? "scale='min(iw,1024)':ih:flags=area," + FfmpegWrapper.HdrToSdrFilter + "," : "";
+        var graph = $"[0:V:0]{padding}fps={fps.ToInvariantString()},{cropFilter}{toneMapping}split=2[p][s];"
             + $"[p]scale={SqueezedWidth}:{MovieAnalysis.Rows}:flags=area[p1];"
             + $"[s]crop={SlitWidth}:ih,scale={SlitWidth}:{MovieAnalysis.Rows}:flags=area[s1];"
             + "[p1][s1]hstack,format=rgb24[out]";
