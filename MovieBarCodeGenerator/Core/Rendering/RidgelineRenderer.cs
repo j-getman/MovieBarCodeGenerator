@@ -26,15 +26,31 @@ namespace MovieBarCodeGenerator.Core.Rendering;
 public class RidgelineRenderer : IAnalysisRenderer
 {
     private const int MaxPoints = 700;
+    private const double HeadRoom = 2.6;
+    private const double FirstBaseline = 2.8;
 
     public string Name => "ridgeline";
     public string DisplayName => "Ridgeline";
     public string FileNameSuffix => "_" + Name;
 
+    private static int RowCount(int width, int height) =>
+        Math.Max(4, Math.Min(36, (int)Math.Round(height / Math.Max(32.0, width / 48.0))));
+
+    public double? TimeAt(double x, double y, int width, int height)
+    {
+        if (x < 0 || x >= width || y < 0 || y >= height)
+            return null;
+        var rows = RowCount(width, height);
+        // Traces rise above their baseline, so a point belongs to the first baseline below it.
+        var row = (int)Math.Ceiling(y / (height / (rows + HeadRoom)) - FirstBaseline - 0.5);
+        row = Math.Max(0, Math.Min(rows - 1, row));
+        return (row + x / width) / rows;
+    }
+
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
         int width = settings.Width, height = settings.Height;
-        var rows = Math.Max(4, Math.Min(36, (int)Math.Round(height / Math.Max(32.0, width / 48.0))));
+        var rows = RowCount(width, height);
         var points = Math.Max(16, Math.Min(width, MaxPoints));
         var columns = new Timeline(analysis, settings).AverageColumns(rows * points);
 
@@ -62,7 +78,7 @@ public class RidgelineRenderer : IAnalysisRenderer
         var range = Math.Max(high - low, 0.12);
 
         var canvas = new float[width * height * 3];
-        var pitch = height / (rows + 2.6);
+        var pitch = height / (rows + HeadRoom);
         var amplitude = pitch * 2.4;
         var thickness = Math.Max(1.0, height / 650.0);
         var smoothing = Math.Max(1, width / 320);
@@ -70,7 +86,7 @@ public class RidgelineRenderer : IAnalysisRenderer
 
         for (int row = 0; row < rows; row++)
         {
-            var baseline = pitch * (row + 2.8);
+            var baseline = pitch * (row + FirstBaseline);
             for (int x = 0; x < width; x++)
             {
                 double sum = 0;

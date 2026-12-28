@@ -30,6 +30,9 @@ public class PaletteRenderer : IAnalysisRenderer
     public string DisplayName => "Palette";
     public string FileNameSuffix => "_" + Name;
 
+    public double? TimeAt(double x, double y, int width, int height) =>
+        x >= 0 && x < width && y >= 0 && y < height ? x / width : null;
+
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
         var image = new PixelImage(settings.Width, settings.Height);

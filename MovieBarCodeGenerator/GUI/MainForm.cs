@@ -332,6 +332,13 @@ Bar width: {parameters.BarWidth}");
         }
     }
 
+    private void exploreButton_Click(object sender, EventArgs e)
+    {
+        using var explorer = new ExploreForm(_ffmpegWrapper, inputPathTextBox.Text.Trim('"'), removeBlackBarsCheckBox.Checked);
+        explorer.Icon = Icon;
+        explorer.ShowDialog(this);
+    }
+
     private void aboutButton_Click(object sender, EventArgs e) => new AboutBox().ShowDialog();
 
     private void AppendLog(string value)

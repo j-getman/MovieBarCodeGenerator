@@ -54,6 +54,7 @@
             this.removeBlackBarsCheckBox = new System.Windows.Forms.CheckBox();
             this.progressBar1 = new System.Windows.Forms.ProgressBar();
             this.aboutButton = new System.Windows.Forms.Button();
+            this.exploreButton = new System.Windows.Forms.Button();
             this.toolTip1 = new System.Windows.Forms.ToolTip(this.components);
             this.logTextBox = new System.Windows.Forms.TextBox();
             this.generatorInfoBody = new System.Windows.Forms.TextBox();
@@ -318,9 +319,9 @@
             // 
             this.progressBar1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.progressBar1.Location = new System.Drawing.Point(49, 368);
+            this.progressBar1.Location = new System.Drawing.Point(130, 368);
             this.progressBar1.Name = "progressBar1";
-            this.progressBar1.Size = new System.Drawing.Size(462, 23);
+            this.progressBar1.Size = new System.Drawing.Size(381, 23);
             this.progressBar1.Step = 1;
             this.progressBar1.TabIndex = 6;
             // 
@@ -339,6 +340,17 @@
             this.toolTip1.AutoPopDelay = 5000;
             this.toolTip1.InitialDelay = 100;
             this.toolTip1.ReshowDelay = 100;
+            // 
+            // exploreButton
+            // 
+            this.exploreButton.Location = new System.Drawing.Point(49, 368);
+            this.exploreButton.Name = "exploreButton";
+            this.exploreButton.Size = new System.Drawing.Size(75, 23);
+            this.exploreButton.TabIndex = 12;
+            this.exploreButton.Text = "Explore...";
+            this.toolTip1.SetToolTip(this.exploreButton, "Scan the input video once, then preview styles and sizes.");
+            this.exploreButton.UseVisualStyleBackColor = true;
+            this.exploreButton.Click += new System.EventHandler(this.exploreButton_Click);
             // 
             // logTextBox
             // 
@@ -375,6 +387,7 @@
             this.ClientSize = new System.Drawing.Size(604, 461);
             this.Controls.Add(this.logTextBox);
             this.Controls.Add(this.aboutButton);
+            this.Controls.Add(this.exploreButton);
             this.Controls.Add(this.progressBar1);
             this.Controls.Add(this.groupBox2);
             this.Controls.Add(this.groupBox1);
@@ -414,6 +427,7 @@
         private System.Windows.Forms.CheckBox removeBlackBarsCheckBox;
         private System.Windows.Forms.ProgressBar progressBar1;
         private System.Windows.Forms.Button aboutButton;
+        private System.Windows.Forms.Button exploreButton;
         private System.Windows.Forms.Label label7;
         private System.Windows.Forms.ToolTip toolTip1;
         private System.Windows.Forms.TextBox logTextBox;

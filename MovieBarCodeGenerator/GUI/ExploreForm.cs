@@ -1,0 +1,352 @@
+//Copyright 2026 MovieBarCodeGenerator contributors
+
+//This file is part of MovieBarCodeGenerator.
+
+//This program is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+
+//This program is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+
+//You should have received a copy of the GNU General Public License
+//along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+
+using MovieBarCodeGenerator.Core;
+using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Rendering;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MovieBarCodeGenerator.GUI;
+
+/// <summary>
+/// Scan a film once, then try styles and sizes on it. Laid out in code to stay small.
+/// </summary>
+public class ExploreForm : Form
+{
+    private const string WindowSize = "1920x1080";
+
+    private readonly FfmpegWrapper _ffmpeg;
+    private readonly AnalysisCache _cache;
+
+    private readonly TextBox _input = new() { Width = 420 };
+    private readonly Button _browse = new() { Text = "Browse...", AutoSize = true };
+    private readonly Button _scan = new() { Text = "Scan", AutoSize = true };
+    private readonly ComboBox _style = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+    private readonly ComboBox _size = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly NumericUpDown _barWidth = new() { Minimum = 1, Maximum = 500, Value = 1, Width = 55 };
+    private readonly TextBox _trimStart = new() { Width = 60 };
+    private readonly TextBox _trimEnd = new() { Width = 60 };
+    private readonly CheckBox _crop = new() { Text = "Remove black bars", AutoSize = true };
+    private readonly CheckBox _fast = new() { Text = "Fast (keyframes)", AutoSize = true };
+    private readonly CheckBox _skipCredits = new() { Text = "Skip credits", AutoSize = true };
+    private readonly Button _save = new() { Text = "Save...", AutoSize = true, Enabled = false };
+    private readonly PictureBox _preview = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(32, 32, 32) };
+    private readonly PictureBox _frame = new() { Dock = DockStyle.Left, Width = 192, SizeMode = PictureBoxSizeMode.Zoom };
+    private readonly Label _status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly System.Windows.Forms.Timer _resizeTimer = new() { Interval = 200 };
+
+    private MovieAnalysis _analysis;
+    private string _analysedPath;
+    private CancellationTokenSource _scanCancellation;
+    private int _renderVersion;
+    // What the preview on screen was drawn with, for hovering.
+    private IAnalysisRenderer _shownStyle;
+    private Size _shownSize;
+    private FilmRange _shownRange;
+    private int _shownSample = -1;
+
+    public ExploreForm(FfmpegWrapper ffmpeg, string inputPath, bool removeBlackBars, AnalysisCache cache = null)
+    {
+        _ffmpeg = ffmpeg;
+        _cache = cache ?? new AnalysisCache(null);
+
+        Text = "Movie BarCode Generator - Explore";
+        ClientSize = new Size(960, 620);
+        MinimumSize = new Size(640, 420);
+        StartPosition = FormStartPosition.CenterParent;
+        AllowDrop = true;
+
+        _input.Text = inputPath;
+        _crop.Checked = removeBlackBars;
+        _style.Items.AddRange(StyleCatalog.All.Select(x => (object)x.DisplayName).ToArray());
+        _style.SelectedIndex = 0;
+        _size.Items.Add(WindowSize);
+        _size.Items.AddRange(OutputSize.PresetNames.Cast<object>().ToArray());
+        _size.SelectedIndex = 0;
+
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
+        Control Caption(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
+        toolbar.Controls.AddRange(new Control[] { _input, _browse, _scan, _crop, _fast });
+        toolbar.SetFlowBreak(_fast, true);
+        toolbar.Controls.AddRange(new Control[]
+        {
+            Caption("Style:"), _style,
+            Caption("Save size:"), _size,
+            Caption("Bar width:"), _barWidth,
+            Caption("Trim start:"), _trimStart,
+            Caption("end:"), _trimEnd,
+            _skipCredits, _save,
+        });
+
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(4) };
+        bottom.Controls.Add(_status);
+        bottom.Controls.Add(_frame);
+
+        // Docking is applied from the last control to the first.
+        Controls.Add(_preview);
+        Controls.Add(bottom);
+        Controls.Add(toolbar);
+
+        _status.Text = "Choose a video, then Scan. Move the mouse over the preview to see the time and frame.";
+
+        _browse.Click += (s, e) => BrowseInput();
+        _scan.Click += async (s, e) => await ScanOrCancel();
+        _save.Click += async (s, e) => await SavePicture();
+        _style.SelectedIndexChanged += async (s, e) => await Restyle();
+        _size.SelectedIndexChanged += async (s, e) => await Restyle();
+        _barWidth.ValueChanged += async (s, e) => await Restyle();
+        _trimStart.TextChanged += async (s, e) => await Restyle();
+        _trimEnd.TextChanged += async (s, e) => await Restyle();
+        _skipCredits.CheckedChanged += async (s, e) => await Restyle();
+        _preview.SizeChanged += (s, e) => { _resizeTimer.Stop(); _resizeTimer.Start(); };
+        _resizeTimer.Tick += async (s, e) => { _resizeTimer.Stop(); await Restyle(); };
+        _preview.MouseMove += (s, e) => ShowMoment(e.Location);
+        DragEnter += (s, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        DragDrop += (s, e) => _input.Text = ((string[])e.Data.GetData(DataFormats.FileDrop)).FirstOrDefault() ?? _input.Text;
+    }
+
+    private IAnalysisRenderer SelectedStyle => StyleCatalog.All[_style.SelectedIndex];
+
+    private void BrowseInput()
+    {
+        using var dialog = new OpenFileDialog { CheckFileExists = true };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            _input.Text = dialog.FileName;
+        }
+    }
+
+    private async Task ScanOrCancel()
+    {
+        if (_scanCancellation != null)
+        {
+            _scanCancellation.Cancel();
+            return;
+        }
+
+        var path = _input.Text.Trim().Trim('"');
+        if (path.Length == 0)
+        {
+            _status.Text = "Choose a video first.";
+            return;
+        }
+
+        var settings = new AnalysisSettings { RemoveBlackBars = _crop.Checked, KeyframesOnly = _fast.Checked };
+        var cancellation = new CancellationTokenSource();
+        _scanCancellation = cancellation;
+        _scan.Text = "Cancel";
+        _status.Text = "Scanning...";
+        try
+        {
+            var lastPercent = -1;
+            var progress = new PercentageProgressHandler(x =>
+            {
+                var percent = (int)(x * 100);
+                if (percent != lastPercent && IsHandleCreated)
+                {
+                    lastPercent = percent;
+                    BeginInvoke(new Action(() => { if (_scanCancellation == cancellation) _status.Text = $"Scanning... {percent}%"; }));
+                }
+            });
+            var analysis = await Task.Run(() => new AnalysisProvider(_ffmpeg, _cache)
+                .GetAnalysis(path, settings, cancellation.Token, progress));
+            if (IsDisposed)
+                return;
+            _analysis = analysis;
+            _analysedPath = path;
+            _save.Enabled = true;
+            _status.Text = $"Scanned {FormatTime(analysis.Duration)}. Styles and sizes now change without decoding again.";
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "Scan cancelled.";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Error: " + ex.Message;
+        }
+        finally
+        {
+            _scanCancellation = null;
+            cancellation.Dispose();
+            if (!IsDisposed)
+                _scan.Text = "Scan";
+        }
+        await Restyle();
+    }
+
+    private FilmRange CurrentRange(MovieAnalysis analysis, bool skipCredits, string trimStartText, string trimEndText)
+    {
+        double trimStart = 0, trimEnd = 0;
+        // A half typed time is simply ignored until it makes sense.
+        if (trimStartText.Trim().Length > 0 && !FilmRange.TryParseTime(trimStartText, out trimStart))
+            trimStart = 0;
+        if (trimEndText.Trim().Length > 0 && !FilmRange.TryParseTime(trimEndText, out trimEnd))
+            trimEnd = 0;
+        var range = skipCredits ? CreditsDetector.Detect(analysis) : new FilmRange(0, analysis.Duration);
+        return range.Trim(analysis.Duration, trimStart, trimEnd);
+    }
+
+    /// <summary>The preview keeps the shape of the size chosen for saving.</summary>
+    private Size PreviewSize(OutputSize target)
+    {
+        var scale = Math.Min((double)_preview.ClientSize.Width / target.Width, (double)_preview.ClientSize.Height / target.Height);
+        return new Size(Math.Max(8, (int)(target.Width * scale)), Math.Max(8, (int)(target.Height * scale)));
+    }
+
+    private OutputSize TargetSize() => OutputSize.Parse((string)_size.SelectedItem);
+
+    private async Task Restyle()
+    {
+        var analysis = _analysis;
+        if (analysis == null || IsDisposed || WindowState == FormWindowState.Minimized)
+            return;
+
+        var version = ++_renderVersion;
+        var style = SelectedStyle;
+        var target = TargetSize();
+        var size = PreviewSize(target);
+        // Bars keep the proportion they will have in the saved picture.
+        var barWidth = Math.Max(1, (int)Math.Round((double)_barWidth.Value * size.Width / target.Width));
+        try
+        {
+            var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
+            var bitmap = await Task.Run(() => style.Render(analysis, Settings(size, barWidth, range)).ToBitmap());
+            if (version != _renderVersion || IsDisposed)
+            {
+                bitmap.Dispose();
+                return;
+            }
+            var previous = _preview.Image;
+            _preview.SizeMode = PictureBoxSizeMode.CenterImage;
+            _preview.Image = bitmap;
+            previous?.Dispose();
+            _shownStyle = style;
+            _shownSize = size;
+            _shownRange = range;
+        }
+        catch (Exception ex) when (ex is ArgumentException || ex is ParameterValidationException)
+        {
+            _status.Text = ex.Message;
+        }
+    }
+
+    private static RenderSettings Settings(Size size, int barWidth, FilmRange range) => new()
+    {
+        Width = size.Width,
+        Height = size.Height,
+        BarWidth = barWidth,
+        Start = range.Start,
+        End = range.End,
+    };
+
+    private void ShowMoment(Point mouse)
+    {
+        if (_analysis == null || _shownStyle == null)
+            return;
+
+        var x = mouse.X - (_preview.ClientSize.Width - _shownSize.Width) / 2;
+        var y = mouse.Y - (_preview.ClientSize.Height - _shownSize.Height) / 2;
+        var fraction = x >= 0 && y >= 0 && x < _shownSize.Width && y < _shownSize.Height
+            ? _shownStyle.TimeAt(x + 0.5, y + 0.5, _shownSize.Width, _shownSize.Height)
+            : null;
+        if (fraction == null)
+            return;
+
+        var time = _shownRange.Start + fraction.Value * _shownRange.Length;
+        _status.Text = FormatTime(time);
+        var index = 0;
+        while (index + 1 < _analysis.Samples.Count && _analysis.Samples[index + 1].Time <= time)
+            index++;
+        if (index == _shownSample && _frame.Image != null)
+            return;
+
+        _shownSample = index;
+        var thumbnail = new PixelImage(_analysis.ThumbnailWidth, _analysis.ThumbnailHeight);
+        Array.Copy(_analysis.Samples[index].Thumbnail, thumbnail.Pixels, thumbnail.Pixels.Length);
+        var previous = _frame.Image;
+        _frame.Image = thumbnail.ToBitmap();
+        previous?.Dispose();
+    }
+
+    private async Task SavePicture()
+    {
+        var analysis = _analysis;
+        using var dialog = new SaveFileDialog
+        {
+            DefaultExt = ".png",
+            Filter = "Png|*.png|Jpeg|*.jpg|Bitmap|*.bmp",
+            FileName = Path.GetFileName(StyleOutputPath.Get(null, _analysedPath, SelectedStyle.FileNameSuffix)),
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var path = dialog.FileName;
+        _save.Enabled = false;
+        try
+        {
+            if (File.Exists(_analysedPath) && string.Equals(Path.GetFullPath(path), Path.GetFullPath(_analysedPath), StringComparison.OrdinalIgnoreCase))
+                throw new ParameterValidationException("The output cannot be the input video.");
+
+            var style = SelectedStyle;
+            var target = TargetSize();
+            var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
+            var settings = Settings(new Size(target.Width, target.Height), (int)_barWidth.Value, range);
+            _status.Text = "Saving...";
+            await Task.Run(() =>
+            {
+                using var bitmap = style.Render(analysis, settings).ToBitmap();
+                if (target.Dpi != null)
+                    bitmap.SetResolution(target.Dpi.Value, target.Dpi.Value);
+                bitmap.Save(path, ImageFormatFor(path));
+            });
+            _status.Text = $"Saved '{path}'.";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Unable to save the image: " + ex.Message;
+        }
+        finally
+        {
+            _save.Enabled = true;
+        }
+    }
+
+    private static System.Drawing.Imaging.ImageFormat ImageFormatFor(string path)
+    {
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        return extension == ".jpg" || extension == ".jpeg" ? System.Drawing.Imaging.ImageFormat.Jpeg
+            : extension == ".bmp" ? System.Drawing.Imaging.ImageFormat.Bmp
+            : System.Drawing.Imaging.ImageFormat.Png;
+    }
+
+    private static string FormatTime(double seconds) => TimeSpan.FromSeconds(seconds).ToString(@"h\:mm\:ss");
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _scanCancellation?.Cancel();
+        _resizeTimer.Dispose();
+        _preview.Image?.Dispose();
+        _frame.Image?.Dispose();
+        base.OnFormClosed(e);
+    }
+}

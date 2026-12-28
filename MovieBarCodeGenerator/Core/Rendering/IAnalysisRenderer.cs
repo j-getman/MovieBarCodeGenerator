@@ -29,6 +29,11 @@ public interface IAnalysisRenderer
     string DisplayName { get; }
     string FileNameSuffix { get; }
     PixelImage Render(MovieAnalysis analysis, RenderSettings settings);
+    /// <summary>
+    /// Which moment the point (x, y) of an image of that size shows, as a fraction of the drawn
+    /// part of the film; null where the image shows none.
+    /// </summary>
+    double? TimeAt(double x, double y, int width, int height);
 }
 
 public class RenderSettings

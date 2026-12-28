@@ -39,11 +39,26 @@ public class PolarRenderer : IAnalysisRenderer
     public string DisplayName => _spiral ? "Spiral" : "Rings";
     public string FileNameSuffix => "_" + Name;
 
+    private static double HalfSize(int width, int height) => Math.Min(width, height) / 2.0 * 0.96;
+
+    public double? TimeAt(double x, double y, int width, int height)
+    {
+        var half = HalfSize(width, height);
+        var dx = (x - width / 2.0) / half;
+        var dy = (y - height / 2.0) / half;
+        var angle = Math.Atan2(dx, -dy) / (2 * Math.PI);
+        if (angle < 0)
+            angle += 1;
+        return Locate(Math.Sqrt(dx * dx + dy * dy), angle, out var time, out _)
+            ? Math.Max(0, Math.Min(1, time))
+            : null;
+    }
+
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
         int width = settings.Width, height = settings.Height;
         var image = new PixelImage(width, height);
-        var half = Math.Min(width, height) / 2.0 * 0.96;
+        var half = HalfSize(width, height);
         var steps = _spiral ? SpiralSteps : Math.Max(2, (int)(half * (1 - RingHole)));
         var columns = new Timeline(analysis, settings).AverageColumns(steps);
 
