@@ -70,11 +70,21 @@ This parameter can be set multiple times.",
 
         options.Add("w=|width=",
             $"Width of the output image. Default: {RawArguments.DefaultWidth}",
-            x => arguments.RawWidth = x);
+            x => { arguments.RawWidth = x; arguments.WidthSpecified = true; });
 
         options.Add("h=|H=|height=",
             "Height of the output image. If this argument is not set, the input height will be used.",
             x => arguments.RawHeight = x);
+
+        options.Add("size=",
+            "Output size: WIDTHxHEIGHT in pixels, a paper size followed by in, cm or mm (e.g. 12x8in), or one of: "
+            + string.Join(", ", OutputSize.PresetNames)
+            + ".\n--width and --height take precedence.",
+            x => arguments.RawSize = x);
+
+        options.Add("dpi=",
+            $"Resolution written in the image file, and used to convert paper sizes. Default for paper sizes: {OutputSize.DefaultPrintDpi}",
+            x => arguments.RawDpi = x);
 
         options.Add("b=|barwidth=|barWidth=",
             $"Width of each bar in the output image. Default: {RawArguments.DefaultBarWidth}",
@@ -159,6 +169,16 @@ This parameter can be set multiple times.",
             arguments.GenerateNormal = false;
         }
 
+        try
+        {
+            ApplySize(arguments);
+        }
+        catch (ParameterValidationException ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}\n");
+            return;
+        }
+
         if (arguments.RawHeight == null)
         {
             arguments.UseInputHeight = true;
@@ -188,6 +208,43 @@ This parameter can be set multiple times.",
         }
 
         Console.WriteLine($"Exiting...");
+    }
+
+    private static void ApplySize(RawArguments arguments)
+    {
+        int? dpi = null;
+        if (arguments.RawDpi != null)
+        {
+            if (!int.TryParse(arguments.RawDpi, out var value))
+            {
+                throw new ParameterValidationException("Invalid resolution.");
+            }
+            dpi = value;
+        }
+
+        if (arguments.RawSize == null)
+        {
+            // Nothing to convert, only check the range and remember it.
+            arguments.Dpi = dpi == null ? null : OutputSize.Parse("1x1", dpi).Dpi;
+            return;
+        }
+
+        var size = OutputSize.Parse(arguments.RawSize, dpi);
+        arguments.Dpi = size.Dpi;
+        if (!arguments.WidthSpecified)
+        {
+            arguments.RawWidth = size.Width.ToString();
+        }
+        arguments.RawHeight ??= size.Height.ToString();
+    }
+
+    private static void Save(Bitmap bitmap, string path, int? dpi)
+    {
+        if (dpi != null)
+        {
+            bitmap.SetResolution(dpi.Value, dpi.Value);
+        }
+        bitmap.Save(path);
     }
 
     private async Task DealWithOneInputFileAsync(RawArguments arguments)
@@ -288,7 +345,7 @@ This parameter can be set multiple times.",
                 }
                 else
                 {
-                    barcode.Value.Save(outputPath);
+                    Save(barcode.Value, outputPath, arguments.Dpi);
                     Console.WriteLine($"File '{outputPath}' saved successfully!");
                 }
             }
@@ -396,7 +453,7 @@ This parameter can be set multiple times.",
             try
             {
                 using var bitmap = style.Render(analysis, renderSettings).ToBitmap();
-                bitmap.Save(path);
+                Save(bitmap, path, arguments.Dpi);
                 Console.WriteLine($"File '{path}' saved successfully!");
             }
             catch (Exception ex)
@@ -442,6 +499,10 @@ class RawArguments
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
+    public bool WidthSpecified { get; set; }
+    public string RawSize { get; set; }
+    public string RawDpi { get; set; }
+    public int? Dpi { get; set; }
     public bool RemoveBlackBars { get; set; }
     public bool Fast { get; set; }
     public string RawTrimStart { get; set; }

@@ -1,0 +1,94 @@
+//Copyright 2026 MovieBarCodeGenerator contributors
+
+//This file is part of MovieBarCodeGenerator.
+
+//This program is free software: you can redistribute it and/or modify
+//it under the terms of the GNU General Public License as published by
+//the Free Software Foundation, either version 3 of the License, or
+//(at your option) any later version.
+
+//This program is distributed in the hope that it will be useful,
+//but WITHOUT ANY WARRANTY; without even the implied warranty of
+//MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//GNU General Public License for more details.
+
+//You should have received a copy of the GNU General Public License
+//along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace MovieBarCodeGenerator.Core;
+
+/// <summary>An output size in pixels, with the resolution to write in the file for prints.</summary>
+public class OutputSize
+{
+    public const int DefaultPrintDpi = 300;
+    private const int MaxSide = 30000;
+
+    public OutputSize(int width, int height, int? dpi = null)
+    {
+        Width = width;
+        Height = height;
+        Dpi = dpi;
+    }
+
+    public int Width { get; }
+    public int Height { get; }
+    /// <summary>Null for screen sizes, unless asked for.</summary>
+    public int? Dpi { get; }
+
+    // Screen sizes are in pixels. Paper sizes are in inches or millimetres, landscape.
+    private static readonly (string Name, string Size)[] Presets =
+    {
+        ("1080p", "1920x1080"),
+        ("1440p", "2560x1440"),
+        ("1440p-stacked", "2560x2880"),
+        ("4k", "3840x2160"),
+        ("ultrawide", "3440x1440"),
+        ("a4", "297x210mm"),
+        ("a3", "420x297mm"),
+        ("a2", "594x420mm"),
+        ("a1", "841x594mm"),
+        ("12x18in", "18x12in"),
+        ("18x24in", "24x18in"),
+        ("24x36in", "36x24in"),
+    };
+
+    public static IEnumerable<string> PresetNames => Presets.Select(x => x.Name);
+
+    /// <param name="text">A preset name, "WIDTHxHEIGHT" in pixels, or a size followed by in, cm or mm.</param>
+    /// <param name="dpi">Resolution for paper sizes (300 if null). Also recorded for pixel sizes if given.</param>
+    public static OutputSize Parse(string text, int? dpi = null)
+    {
+        if (dpi < 1 || dpi > 2400)
+            throw new ParameterValidationException("The resolution must be between 1 and 2400 dpi.");
+
+        var name = (text ?? "").Trim().ToLowerInvariant();
+        var size = Presets.FirstOrDefault(x => x.Name == name).Size ?? name;
+
+        var match = Regex.Match(size, @"^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|cm|mm)?$");
+        if (match.Success)
+        {
+            var width = double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            var height = double.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+            var unit = match.Groups[3].Value;
+            if (unit.Length > 0)
+            {
+                var perInch = unit == "in" ? 1.0 : unit == "cm" ? 2.54 : 25.4;
+                dpi ??= DefaultPrintDpi;
+                width = Math.Round(width / perInch * dpi.Value);
+                height = Math.Round(height / perInch * dpi.Value);
+            }
+            if (width >= 1 && height >= 1 && width <= MaxSide && height <= MaxSide
+                && width == Math.Floor(width) && height == Math.Floor(height))
+            {
+                return new OutputSize((int)width, (int)height, dpi);
+            }
+        }
+        throw new ParameterValidationException(
+            $"Invalid size '{text}'. Use WIDTHxHEIGHT (pixels, or followed by in, cm or mm) or one of: {string.Join(", ", PresetNames)}.");
+    }
+}
