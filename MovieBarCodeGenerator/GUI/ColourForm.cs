@@ -60,7 +60,7 @@ public class ColourForm : Form
         _presets = presets;
         _toneMap = Choice(hasLibplacebo ? AnalysisSettings.ToneMaps : AnalysisSettings.ToneMaps.Where(x => x != "bt2390").ToArray());
 
-        Text = "Colour";
+        Text = "Color";
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         ClientSize = new Size(450, 690);
         StartPosition = FormStartPosition.Manual;
@@ -94,10 +94,10 @@ public class ColourForm : Form
         }
         var resetAll = new Button { Text = "Reset all", AutoSize = true };
         Row(_before, resetAll);
-        Row(Caption("Colour from:"), _from, Caption("Smooth and Shots only"));
-        Row(Caption("Mix colours in:"), _mix);
+        Row(Caption("Color from:"), _from, Caption("Smooth and Shots only"));
+        Row(Caption("Mix colors in:"), _mix);
         Row(Caption("Output space:"), _space, _depth);
-        _note.Text = "The preview is shown in sRGB. Frames are read as 8 bit sRGB (BT.709), so P3 and Adobe RGB hold no extra colour "
+        _note.Text = "The preview is shown in sRGB. Frames are read as 8 bit sRGB (BT.709), so P3 and Adobe RGB hold no extra color "
             + "from the film; only your adjustments can reach further. 16 bit keeps the precision of averages; slit scan, palette, "
             + "strata, vivid, dominant, median and sRGB or OKLab mixing come from 8 bit pictures.";
         table.Controls.Add(_note);

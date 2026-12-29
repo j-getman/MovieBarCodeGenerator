@@ -174,8 +174,8 @@ This parameter can be set multiple times.",
             "With --layout=gallery: the year to print. Left out if not given.",
             x => arguments.Year = x);
 
-        options.Add("colour=|color=",
-            "Colour of styles and posters: a preset saved in the window, or settings such as "
+        options.Add("color=|colour=",
+            "Color of styles and posters: a preset saved in the window, or settings such as "
             + "exposure=0.5,contrast=10,black=0,white=0,saturation=10,vibrance=20,temperature=-5,tint=0,"
             + "from=vivid (average, vivid, dominant, median; smooth and shots only),mix=srgb (linear, srgb, oklab),"
             + "space=p3 (srgb, p3, adobergb),depth=16. An --out ending in .tif gives a 16 bit TIFF. "
@@ -428,7 +428,7 @@ This parameter can be set multiple times.",
             && !arguments.Poster && !arguments.Compare && arguments.Library == null)
         {
             if (arguments.NormalSpecified || arguments.GenerateNormalSmoothed || arguments.GenerateLegacy || arguments.GenerateLegacySmoothed)
-                Console.WriteLine("Note: --colour and source overrides do not change the standard and legacy versions.");
+                Console.WriteLine("Note: --color and source overrides do not change the standard and legacy versions.");
             arguments.Styles = StyleCatalog.Parse("columns");
         }
         if (arguments.Colour?.From is { } from && from != ColourFrom.Average

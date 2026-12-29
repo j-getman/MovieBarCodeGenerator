@@ -211,6 +211,71 @@ public class RepeatTests
 }
 
 [TestFixture]
+public class CompareTests
+{
+    [Test]
+    public void Tags_are_read_from_the_stream_line()
+    {
+        var hdr = ColorTags.Parse("Stream #0:0(eng): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/smpte2084, progressive), 3840x2160 [SAR 1:1 DAR 16:9], 24 fps");
+        Assert.AreEqual("bt2020nc bt2020 smpte2084 limited 10 True", $"{hdr.Matrix} {hdr.Primaries} {hdr.Transfer} {hdr.Range} {hdr.BitDepth} {hdr.IsHdr}");
+
+        var one = ColorTags.Parse("Stream #0:0: Video: h264 (High), yuv420p(tv, bt709, progressive), 1920x1080, 24 fps");
+        Assert.AreEqual("bt709 bt709 bt709 limited 8", $"{one.Matrix} {one.Primaries} {one.Transfer} {one.Range} {one.BitDepth}");
+
+        var part = ColorTags.Parse("Stream #0:0: Video: h264, yuv420p(pc, bt709/unknown/unknown), 1920x1080");
+        Assert.AreEqual("bt709", part.Matrix);
+        Assert.IsNull(part.Primaries);
+        Assert.AreEqual("full", part.Range);
+
+        var none = ColorTags.Parse("Stream #0:0: Video: h264 (Constrained Baseline) (avc1 / 0x31637661), yuv420p(progressive), 160x90");
+        Assert.IsNull(none.Matrix);
+        Assert.IsNull(none.Range);
+        Assert.AreEqual(8, none.BitDepth);
+    }
+
+    private static ComparedFile Grey(string name, byte black, ColorTags tags)
+    {
+        var film = Made.Film(Made.Run(1, 40).ToList());
+        foreach (var sample in film.Samples)
+            for (int i = 0; i < sample.Thumbnail.Length; i++)
+                sample.Thumbnail[i] = i < sample.Thumbnail.Length / 4 ? black : (byte)120;
+        return new ComparedFile { Name = name, Analysis = film, Tags = tags };
+    }
+
+    [Test]
+    public void Lifted_blacks_and_missing_tags_are_flagged()
+    {
+        var first = Grey("one", 0, new ColorTags { Matrix = "bt709", Range = "limited", BitDepth = 8 });
+        var second = Grey("two", 16, new ColorTags { Range = "full", BitDepth = 10 });
+        var report = Comparison.Report(first, second);
+
+        Assert.AreEqual(16, PictureStats.Of(second.Analysis).BlackLevel);
+        StringAssert.Contains("Matrix: missing in B", report);
+        StringAssert.Contains("Range: differs (limited in A, full in B)", report);
+        StringAssert.Contains("B is lifted by 16 levels", report);
+        StringAssert.Contains("range mix-up", report);
+        Assert.IsFalse(Comparison.Report(first, first).Contains("range mix-up"));
+    }
+
+    [Test]
+    public void Neutral_grey_has_no_color_and_both_strips_are_drawn()
+    {
+        var first = Grey("one", 120, new ColorTags());
+        var stats = PictureStats.Of(first.Analysis);
+        Assert.AreEqual(0, stats.Saturation, 0.05);
+        Assert.AreEqual(0, stats.Contrast, 0.05);
+
+        var shorter = new ComparedFile { Name = "two", Analysis = Made.Film(Made.Run(1, 20).ToList()) };
+        foreach (var byTime in new[] { false, true })
+        {
+            using var picture = ComparisonRenderer.Draw(first, shorter, StyleCatalog.All[0], 200, 120, byTime);
+            var lower = picture.GetPixel(150, picture.Height - 5);
+            Assert.AreEqual(byTime, lower.ToArgb() == Color.White.ToArgb());
+        }
+    }
+}
+
+[TestFixture]
 public class GalleryTests
 {
     private static MovieAnalysis Halves() =>

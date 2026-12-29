@@ -85,7 +85,7 @@ public class ColourSettings
 
     public void Set(string key, string value)
     {
-        ParameterValidationException Bad(string expected) => new($"Colour setting '{key}={value}': expected {expected}.");
+        ParameterValidationException Bad(string expected) => new($"Color setting '{key}={value}': expected {expected}.");
 
         T Choice<T>(params (string Name, T Value)[] choices)
         {
@@ -115,7 +115,7 @@ public class ColourSettings
 
         var slider = Sliders.FirstOrDefault(x => x.Key == key.ToLowerInvariant());
         if (slider.Key == null)
-            throw new ParameterValidationException($"Unknown colour setting '{key}'. Known: {string.Join(", ", Sliders.Select(x => x.Key))}, from, mix, space, depth.");
+            throw new ParameterValidationException($"Unknown color setting '{key}'. Known: {string.Join(", ", Sliders.Select(x => x.Key))}, from, mix, space, depth.");
         if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !(Math.Abs(number) <= slider.Limit))
             throw Bad($"a number from {-slider.Limit} to {slider.Limit}");
         switch (slider.Key)
@@ -173,7 +173,7 @@ public class ColourPresets
     public string Path { get; }
 
     public static string DefaultPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MovieBarCodeGenerator", "colour-presets.txt");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MovieBarCodeGenerator", "color-presets.txt");
 
     public ColourPresets(string path = null)
     {

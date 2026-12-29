@@ -1,4 +1,4 @@
-//Copyright 2026 MovieBarCodeGenerator contributors
+﻿//Copyright 2026 MovieBarCodeGenerator contributors
 
 //This file is part of MovieBarCodeGenerator.
 
@@ -54,8 +54,9 @@ public class ExploreForm : Form
     private readonly CheckBox _crop = new() { Text = "Remove black bars", AutoSize = true };
     private readonly CheckBox _fast = new() { Text = "Fast (keyframes)", AutoSize = true };
     private readonly CheckBox _skipCredits = new() { Text = "Skip credits", AutoSize = true };
-    private readonly Button _colourButton = new() { Text = "Colour...", AutoSize = true };
+    private readonly Button _colourButton = new() { Text = "Color...", AutoSize = true };
     private ColourForm _colour;
+    private readonly Button _compare = new() { Text = "Compare with...", AutoSize = true, Enabled = false };
     private bool _rendering, _renderAgain;
     private readonly Button _save = new() { Text = "Save...", AutoSize = true, Enabled = false };
     private readonly PictureBox _preview = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(32, 32, 32) };
@@ -100,9 +101,9 @@ public class ExploreForm : Form
             Caption("Bar width:"), _barWidth,
             Caption("Trim start:"), _trimStart,
             Caption("end:"), _trimEnd,
-            _skipCredits, _colourButton, _save,
+            _skipCredits, _colourButton, _save, _compare,
         });
-        toolbar.SetFlowBreak(_save, true);
+        toolbar.SetFlowBreak(_compare, true);
         toolbar.Controls.AddRange(new Control[] { _gallery, _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(4) };
@@ -120,6 +121,7 @@ public class ExploreForm : Form
         _scan.Click += async (s, e) => await ScanOrCancel();
         _save.Click += async (s, e) => await SavePicture();
         _colourButton.Click += (s, e) => ShowColour();
+        _compare.Click += async (s, e) => await Compare();
         _style.SelectedIndexChanged += async (s, e) => await Restyle();
         _size.Changed += async (s, e) => await Restyle();
         _gallery.CheckedChanged += async (s, e) => await ToggleGallery();
@@ -210,7 +212,7 @@ public class ExploreForm : Form
             _analysis = analysis;
             _analysedPath = path;
             _colour?.Scanned();
-            _save.Enabled = true;
+            _save.Enabled = _compare.Enabled = true;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
             _title.Text = title;
             _year.Text = year ?? "";
@@ -385,6 +387,60 @@ public class ExploreForm : Form
         var previous = _frame.Image;
         _frame.Image = thumbnail.ToBitmap();
         previous?.Dispose();
+    }
+
+    /// <summary>Scan a second video the same way and show both together, without any color adjustments.</summary>
+    private async Task Compare()
+    {
+        if (_scanCancellation != null || _analysis == null)
+            return;
+        using var dialog = new OpenFileDialog { CheckFileExists = true, Title = "Compare with" };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var paths = new[] { _analysedPath, dialog.FileName };
+        var (fast, style) = (_fast.Checked, _style.SelectedIndex);
+        var cancellation = new CancellationTokenSource();
+        _scanCancellation = cancellation;
+        _scan.Text = "Cancel";
+        _compare.Enabled = false;
+        _status.Text = "Scanning for the comparison, black bars removed...";
+        try
+        {
+            var files = await Task.Run(() => paths.Select(path =>
+            {
+                // Bars would count as picture, and as black, in one copy and not in the other.
+                var settings = new AnalysisSettings { RemoveBlackBars = true, KeyframesOnly = fast };
+                return new ComparedFile
+                {
+                    Name = Path.GetFileName(path),
+                    Analysis = new AnalysisProvider(_ffmpeg, _cache).GetAnalysis(path, settings, cancellation.Token),
+                    Tags = _ffmpeg.GetMediaInfo(path, cancellation.Token).Tags,
+                };
+            }).ToArray());
+            if (IsDisposed)
+                return;
+            _status.Text = "Compared.";
+            new CompareForm(files[0], files[1], style).Show(this);
+        }
+        catch (OperationCanceledException)
+        {
+            _status.Text = "Comparison cancelled.";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Error: " + ex.Message;
+        }
+        finally
+        {
+            _scanCancellation = null;
+            cancellation.Dispose();
+            if (!IsDisposed)
+            {
+                _scan.Text = "Scan";
+                _compare.Enabled = true;
+            }
+        }
     }
 
     private async Task SavePicture()

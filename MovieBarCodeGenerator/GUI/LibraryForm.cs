@@ -115,7 +115,7 @@ public class LibraryForm : Form
             Row(Caption("Media folder:"), _folder, _browse, _find),
             Row(Caption("Save images to:"), _output, _browseOutput),
             Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional),
-            Row(_gallery, _dark, _labels, _singles, _discs, Caption("Colour preset:"), _preset),
+            Row(_gallery, _dark, _labels, _singles, _discs, Caption("Color preset:"), _preset),
             Row(_crop, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
         var edit = Row(_up, _down, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,

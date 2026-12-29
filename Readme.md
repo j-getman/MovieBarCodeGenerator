@@ -30,17 +30,17 @@ On the command line:
 | Style | What it shows |
 |---|---|
 | columns | the classic barcode |
-| smooth | one average colour per bar |
-| palette | the five dominant colours of each moment, stacked by share |
-| rings | time grows outwards from the centre |
+| smooth | one average color per bar |
+| palette | the five dominant colors of each moment, stacked by share |
+| rings | time grows outwards from the center |
 | spiral | time along a spiral |
 | strata | time runs downwards, each line is the frame squeezed vertically |
 | ridgeline | stacked traces, height is brightness |
-| slitscan | the centre pixel column of real frames |
+| slitscan | the center pixel column of real frames |
 | shots | one block per shot, as wide as the shot is long |
-| disc | the strip wrapped clockwise from twelve o'clock, top of the frame outermost, empty centre |
+| disc | the strip wrapped clockwise from twelve o'clock, top of the frame outermost, empty center |
 
-Palette, rings, spiral and ridgeline are interpretations; use columns or smooth for measured colour.
+Palette, rings, spiral and ridgeline are interpretations; use columns or smooth for measured color.
 Shot changes and credits are estimated from the sampled frames (2000 by default, `--samples`).
 
 | Option | |
@@ -64,14 +64,14 @@ The folder can be deleted at any time.
 
 Tick "Gallery poster" (Explore) or "Gallery posters" (Library), or use `--layout=gallery`: a print-like
 sheet, white by default (`--background=black`), with the title top left, the season top right, six
-colour swatches from the pictures bottom left, and year, episode count and picture shape bottom right.
+color swatches from the pictures bottom left, and year, episode count and picture shape bottom right.
 
     MovieBarCodeGenerator --in "Season 1" --poster --layout=gallery --heading="My Show" --subtitle="Season 1" --year 2022
     MovieBarCodeGenerator --in film.mkv --layout=gallery --heading="My Film" --size=a2-portrait
     MovieBarCodeGenerator --library "D:\Media" --layout=gallery --out "D:\Posters"
 
 A single film or episode becomes a large disc with its name and year; with `--style=disc`, several
-become a grid. Strips are unlabelled unless `--labels` (the "Labels" box). Sizes: 4x5 (default, 2400x3000),
+become a grid. Strips are unlabeled unless `--labels` (the "Labels" box). Sizes: 4x5 (default, 2400x3000),
 2x3, a4-portrait to a1-portrait, or your own. Long titles shrink to fit. The year is taken from the folder
 or file name and left out when unknown. In the library window the year and the small line of a show can be
 edited (in the corrections file: `year`, `subtitle`). Without `--year`, `--in` prints none.
@@ -80,31 +80,42 @@ The posters use Montserrat and Anton, included under the SIL Open Font Licence
 ([MovieBarCodeGenerator/Fonts](MovieBarCodeGenerator/Fonts)); if they cannot be loaded, installed
 Windows fonts are used. No show or film logos are added.
 
-## Colour
+## Comparing two copies
 
-"Colour..." in Explore, or `--colour` on the command line. Nothing changes until something is set: the
+"Compare with..." in Explore (after a scan) takes a second video, scans both with black bars removed and
+shows their strips one above the other, by proportion or on one time scale, in any style, without color
+adjustments. Below are average lightness, contrast, saturation and warmth, the black level, and what each
+file says about matrix, primaries, transfer, range, bit depth and HDR. Missing or differing tags are
+listed, and black levels about 16 apart are flagged as a likely range mix-up. These are hints, not proof:
+two masters of a film can differ on purpose, and an HDR copy is tone mapped first. "Copy text" copies it all.
+
+## Color
+
+`--colour` is accepted as another spelling of `--color`.
+
+"Color..." in Explore, or `--color` on the command line. Nothing changes until something is set: the
 defaults give the same files as before. Settings apply to the styles and posters drawn from a scan, not to
 the standard and legacy versions of the main window, and need no new scan.
 
-| Setting | `--colour` name | |
+| Setting | `--color` name | |
 |---|---|---|
 | Exposure | `exposure` | -5 to 5 stops, in linear light |
 | Temperature, tint | `temperature`, `tint` | -100 to 100; white balance style gains. Relative, not Kelvin. Positive is warmer, magenta |
 | Contrast, black and white point | `contrast`, `black`, `white` | -100 to 100, on OKLab lightness |
-| Saturation, vibrance | `saturation`, `vibrance` | -100 to 100, on OKLab chroma; vibrance lifts muted colours most |
-| Colour from | `from` | `average`, `vivid`, `dominant`, `median`; Smooth and Shots only |
-| Mix colours in | `mix` | `linear` (default), `srgb` (as older tools, darker), `oklab`; no effect on palette and slit scan |
+| Saturation, vibrance | `saturation`, `vibrance` | -100 to 100, on OKLab chroma; vibrance lifts muted colors most |
+| Color from | `from` | `average`, `vivid`, `dominant`, `median`; Smooth and Shots only |
+| Mix colors in | `mix` | `linear` (default), `srgb` (as older tools, darker), `oklab`; no effect on palette and slit scan |
 | Output space, depth | `space`, `depth` | `srgb`, `p3`, `adobergb`; `8` or `16` |
 
-Colours that do not fit the output space lose chroma at the same hue and lightness; channels are not
+Colors that do not fit the output space lose chroma at the same hue and lightness; channels are not
 clipped one by one. Presets are saved by name from the window (in
-`%LOCALAPPDATA%\MovieBarCodeGenerator\colour-presets.txt`), chosen in the Library window, or given as
-`--colour="My look"`.
+`%LOCALAPPDATA%\MovieBarCodeGenerator\color-presets.txt`), chosen in the Library window, or given as
+`--color="My look"`.
 
-    MovieBarCodeGenerator --in film.mkv --style=smooth --colour=vibrance=25,space=p3 --out film.png
-    MovieBarCodeGenerator --in film.mkv --colour=space=adobergb,depth=16 --out film.tif
+    MovieBarCodeGenerator --in film.mkv --style=smooth --color=vibrance=25,space=p3 --out film.png
+    MovieBarCodeGenerator --in film.mkv --color=space=adobergb,depth=16 --out film.tif
 
-With colour settings, files carry an ICC profile (built in the program). PNG is 8 or 16 bit, TIFF is
+With color settings, files carry an ICC profile (built in the program). PNG is 8 or 16 bit, TIFF is
 always 16 bit. What "16 bit" holds:
 
 - Averages of the columns, smooth, rings, spiral, disc, ridgeline and shots styles keep their precision
@@ -115,16 +126,16 @@ always 16 bit. What "16 bit" holds:
   `--poster`, season sheets and `--compare` are 8 bit inside a 16 bit file.
 
 **Wide gamut.** Frames are decoded to 8 bit RGB treated as sRGB / BT.709, so a Display P3 or Adobe RGB
-file holds no extra colour from the film; only the adjustments can reach beyond sRGB. HDR films are tone
+file holds no extra color from the film; only the adjustments can reach beyond sRGB. HDR films are tone
 mapped to BT.709 first. Primaries of SDR films in BT.2020 are not converted. Previews are shown in sRGB.
 
 ### Source (needs a new scan)
 
-FFmpeg follows the colour matrix and range tagged in a file. For wrongly tagged or untagged ones:
+FFmpeg follows the color matrix and range tagged in a file. For wrongly tagged or untagged ones:
 `--source-matrix bt601|bt709|bt2020` and `--source-range limited|full`. For HDR: `--tonemap
 hable|mobius|reinhard|bt2390` and `--peak` (nits). BT.2390 needs an FFmpeg with libplacebo and a graphics
 device, and is offered in the window only if the filter exists. These are part of the cache key. In the
-window they are in Explore's Colour panel; the Library window always uses the file's own tags.
+window they are in Explore's Color panel; the Library window always uses the file's own tags.
 
 ## Library mode: whole shows and film series
 
@@ -166,7 +177,11 @@ kept unless you give `--overwrite`.
 `--remove-repeats` ("Remove repeated openings and credits", off by default) compares the episodes of
 each season and leaves out stretches of 20 to 200 seconds that recur in at least two others, wherever
 they fall: after a cold open, at the start, or at the end. Recaps made of short clips, repeated shots and
-still title cards are kept. With only two episodes, 40 seconds are asked. Every cut is listed with its
+still title cards are kept. An opening broken by a short card of its own is joined up when the other
+episodes run straight through it. Black lettering near the end of an episode is cut with the credits, to
+the end of the file, but a picture after it (a scene after the credits) stays; a few seconds of logo before
+an opening at the start go too. A long, very dark scene that runs into the end credits would be taken with
+them: check the list. With only two episodes, 40 seconds are asked. Every cut is listed with its
 times. To keep an episode whole, tick "Keep them in the selection" or add `cuts = no` to it in the
 corrections file. `--trim-start`, `--trim-end` and `--skip-credits` still apply. It works from the sampled
 frames, so a cut can be out by a few seconds, and an opening that changes its pictures every time is not found.

@@ -271,6 +271,7 @@ public class FfmpegWrapper
                 var transfer = Regex.Match(line, @"\b(smpte2084|arib-std-b67)\b");
                 result.IsHDR = match.Success || transfer.Success;
                 result.HdrTransfer = transfer.Success ? transfer.Value : null;
+                result.Tags = Analysis.ColorTags.Parse(line);
             }
 
             return result;
@@ -369,6 +370,8 @@ public class MediaInfo
     public bool IsHDR { get; internal set; }
     /// <summary>smpte2084 (PQ), arib-std-b67 (HLG) or null.</summary>
     public string HdrTransfer { get; internal set; }
+    /// <summary>Matrix, primaries, transfer, range and bit depth as the file says them.</summary>
+    public Analysis.ColorTags Tags { get; internal set; } = new();
     /// <summary>Picture size as displayed (after rotation). 0 if unknown.</summary>
     public int Width { get; internal set; }
     public int Height { get; internal set; }
