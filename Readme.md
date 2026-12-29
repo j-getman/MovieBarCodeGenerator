@@ -80,6 +80,16 @@ The posters use Montserrat and Anton, included under the SIL Open Font Licence
 ([MovieBarCodeGenerator/Fonts](MovieBarCodeGenerator/Fonts)); if they cannot be loaded, installed
 Windows fonts are used. No show or film logos are added.
 
+## Films that change shape
+
+With "Remove black bars" (`--crop`), Explore, Library, Compare and the styles first learn the few picture
+shapes a film takes (a widescreen film with full-height scenes, for instance), then crop each shot to its
+own. Dark frames, fades and subtitles in a bar do not switch the shape. Columns and slit scan stretch every
+shot to full height; "Keep the changing shape" (`--keep-shape`) leaves those bars empty instead. A film of
+one shape is analyzed as before. Scans made by earlier versions with bars removed are made again. A shape
+seen only very briefly can be missed, and a dark scene right at a change can be given the neighboring shape.
+The original barcode versions on the main window still cut one set of bars per film, and say so in the log.
+
 ## Comparing two copies
 
 "Compare with..." in Explore (after a scan) takes a second video, scans both with black bars removed and

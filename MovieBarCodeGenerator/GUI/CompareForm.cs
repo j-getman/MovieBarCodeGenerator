@@ -39,7 +39,7 @@ public class CompareForm : Form
     {
         _first = first;
         _second = second;
-        Text = "Movie BarCode Generator - Compare";
+        Text = $"Movie BarCode Generator {Utils.VersionName} - Compare";
         ClientSize = new Size(1000, 760);
         MinimumSize = new Size(640, 500);
         StartPosition = FormStartPosition.CenterParent;

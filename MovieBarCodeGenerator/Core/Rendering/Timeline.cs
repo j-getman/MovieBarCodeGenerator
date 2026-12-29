@@ -59,6 +59,15 @@ public class Timeline
         }
     }
 
+    /// <summary>The height of each bar, in pixels of a picture that high, of slice i; 0 when stretched over them.</summary>
+    public int BarPixels(int i, int count, int height, bool keepShape)
+    {
+        if (!keepShape)
+            return 0;
+        GetSlice(i, count, out var first, out var last);
+        return (int)Math.Round((double)_analysis.Samples[(first + last - 1) / 2].BarY * height / MovieAnalysis.Rows);
+    }
+
     private int IndexOfFirstAtOrAfter(double time)
     {
         int low = 0, high = _analysis.Samples.Count;

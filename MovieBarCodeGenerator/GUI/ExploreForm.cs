@@ -52,6 +52,7 @@ public class ExploreForm : Form
     private readonly TextBox _trimStart = new() { Width = 60 };
     private readonly TextBox _trimEnd = new() { Width = 60 };
     private readonly CheckBox _crop = new() { Text = "Remove black bars", AutoSize = true };
+    private readonly CheckBox _keepShape = new() { Text = "Keep the changing shape", AutoSize = true, Enabled = false };
     private readonly CheckBox _fast = new() { Text = "Fast (keyframes)", AutoSize = true };
     private readonly CheckBox _skipCredits = new() { Text = "Skip credits", AutoSize = true };
     private readonly Button _colourButton = new() { Text = "Color...", AutoSize = true };
@@ -79,7 +80,7 @@ public class ExploreForm : Form
         _ffmpeg = ffmpeg;
         _cache = cache ?? new AnalysisCache(null);
 
-        Text = "Movie BarCode Generator - Explore";
+        Text = $"Movie BarCode Generator {Utils.VersionName} - Explore";
         ClientSize = new Size(1100, 700);
         MinimumSize = new Size(640, 420);
         StartPosition = FormStartPosition.CenterParent;
@@ -101,7 +102,7 @@ public class ExploreForm : Form
             Caption("Bar width:"), _barWidth,
             Caption("Trim start:"), _trimStart,
             Caption("end:"), _trimEnd,
-            _skipCredits, _colourButton, _save, _compare,
+            _skipCredits, _keepShape, _colourButton, _save, _compare,
         });
         toolbar.SetFlowBreak(_compare, true);
         toolbar.Controls.AddRange(new Control[] { _gallery, _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
@@ -133,6 +134,7 @@ public class ExploreForm : Form
         _trimStart.TextChanged += async (s, e) => await Restyle();
         _trimEnd.TextChanged += async (s, e) => await Restyle();
         _skipCredits.CheckedChanged += async (s, e) => await Restyle();
+        _keepShape.CheckedChanged += async (s, e) => await Restyle();
         _preview.SizeChanged += (s, e) => { _resizeTimer.Stop(); _resizeTimer.Start(); };
         _resizeTimer.Tick += async (s, e) => { _resizeTimer.Stop(); await Restyle(); };
         _preview.MouseMove += (s, e) => ShowMoment(e.Location);
@@ -205,6 +207,7 @@ public class ExploreForm : Form
                     BeginInvoke(new Action(() => { if (_scanCancellation == cancellation) _status.Text = $"Scanning... {percent}%"; }));
                 }
             });
+            var earlier = _cache.HasEarlier(path, settings);
             var analysis = await Task.Run(() => new AnalysisProvider(_ffmpeg, _cache)
                 .GetAnalysis(path, settings, cancellation.Token, progress));
             if (IsDisposed)
@@ -216,7 +219,9 @@ public class ExploreForm : Form
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
             _title.Text = title;
             _year.Text = year ?? "";
-            _status.Text = $"Scanned {FormatTime(analysis.Duration)}. Styles and sizes now change without decoding again.";
+            _keepShape.Enabled = analysis.ChangesShape;
+            _status.Text = $"Scanned {FormatTime(analysis.Duration)}{(earlier ? " again, as an earlier version's scan cannot follow changing shapes" : "")}. "
+                + (Shapes.Note(analysis) ?? "Styles and sizes now change without decoding again.");
         }
         catch (OperationCanceledException)
         {
@@ -274,20 +279,21 @@ public class ExploreForm : Form
 
     private static Bitmap Draw(
         MovieAnalysis analysis, IAnalysisRenderer style, Size size, int barWidth, FilmRange range,
-        (string Title, string Year, string Under, bool Dark)? poster, ColourSettings colour,
+        (string Title, string Year, string Under, bool Dark)? poster, ColourSettings colour, bool keepShape,
         List<(Rectangle Area, PixelImage Picture)> layers = null)
     {
         if (poster == null)
         {
             var settings = Settings(size, barWidth, range);
             settings.Colour = colour;
+            settings.KeepShape = keepShape;
             var picture = style.Render(analysis, settings);
             layers?.Add((new Rectangle(Point.Empty, size), picture));
             return picture.ToBitmap();
         }
 
         var (title, year, under, dark) = poster.Value;
-        var look = new GalleryLook { Width = size.Width, Height = size.Height, Dark = dark, Colour = colour };
+        var look = new GalleryLook { Width = size.Width, Height = size.Height, Dark = dark, Colour = colour, KeepShape = keepShape };
         var film = new PosterFilm { Title = title, Analysis = analysis, Range = range };
         var bitmap = style is DiscRenderer
             ? GalleryComposer.Single(film, title, year, under, look)
@@ -311,6 +317,7 @@ public class ExploreForm : Form
             return;
         }
         var colour = _colour?.ForPreview;
+        var keepShape = _keepShape.Checked;
         var style = SelectedStyle;
         var poster = Poster();
         try
@@ -321,7 +328,7 @@ public class ExploreForm : Form
             var barWidth = Math.Max(1, (int)Math.Round((double)_barWidth.Value * size.Width / target.Width));
             var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
             _rendering = true;
-            var bitmap = await Task.Run(() => Draw(analysis, style, size, barWidth, range, poster, colour));
+            var bitmap = await Task.Run(() => Draw(analysis, style, size, barWidth, range, poster, colour, keepShape));
             if (IsDisposed || version != _renderVersion && !_renderAgain)
             {
                 bitmap.Dispose();
@@ -382,10 +389,26 @@ public class ExploreForm : Form
             return;
 
         _shownSample = index;
+        var sample = _analysis.Samples[index];
         var thumbnail = new PixelImage(_analysis.ThumbnailWidth, _analysis.ThumbnailHeight);
-        Array.Copy(_analysis.Samples[index].Thumbnail, thumbnail.Pixels, thumbnail.Pixels.Length);
+        Array.Copy(sample.Thumbnail, thumbnail.Pixels, thumbnail.Pixels.Length);
+        var picture = thumbnail.ToBitmap();
+        if (sample.BarX != 0 || sample.BarY != 0)
+        {
+            // Show the frame in its own shape again.
+            var x0 = sample.BarX * picture.Width / MovieAnalysis.Columns;
+            var y0 = sample.BarY * picture.Height / MovieAnalysis.Rows;
+            var framed = new Bitmap(picture.Width, picture.Height);
+            using (var graphics = Graphics.FromImage(framed))
+            {
+                graphics.Clear(Color.Black);
+                graphics.DrawImage(picture, new Rectangle(x0, y0, picture.Width - 2 * x0, picture.Height - 2 * y0));
+            }
+            picture.Dispose();
+            picture = framed;
+        }
         var previous = _frame.Image;
-        _frame.Image = thumbnail.ToBitmap();
+        _frame.Image = picture;
         previous?.Dispose();
     }
 
@@ -468,11 +491,12 @@ public class ExploreForm : Form
             var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
             var (barWidth, poster) = ((int)_barWidth.Value, Poster());
             var colour = _colour?.Settings.OrNull();
+            var keepShape = _keepShape.Checked;
             _status.Text = "Saving...";
             await Task.Run(() =>
             {
                 var layers = new List<(Rectangle Area, PixelImage Picture)>();
-                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster, colour, layers);
+                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster, colour, keepShape, layers);
                 ImageWriter.Save(bitmap, path, colour, target.Dpi, layers);
             });
             _status.Text = $"Saved '{path}'.";

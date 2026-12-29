@@ -49,6 +49,7 @@ public class LibraryForm : Form
     private readonly CheckBox _gallery = Option("Gallery posters", false);
     private readonly CheckBox _dark = Option("Black", false);
     private readonly CheckBox _labels = Option("Labels", false);
+    private readonly CheckBox _keepShape = Option("Keep the changing shape", false);
     private readonly CheckBox _singles = Option("Disc per episode or film", true);
     private readonly CheckBox _discs = Option("Season disc pages", true);
     private readonly CheckBox _repeats = Option("Remove repeated openings and credits", false);
@@ -94,7 +95,7 @@ public class LibraryForm : Form
         _ffmpegPath = ffmpegPath;
         _cache = cache ?? new AnalysisCache(null);
 
-        Text = "Movie BarCode Generator - Library";
+        Text = $"Movie BarCode Generator {Utils.VersionName} - Library";
         ClientSize = new Size(1180, 720);
         MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterParent;
@@ -116,7 +117,7 @@ public class LibraryForm : Form
             Row(Caption("Save images to:"), _output, _browseOutput),
             Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional),
             Row(_gallery, _dark, _labels, _singles, _discs, Caption("Color preset:"), _preset),
-            Row(_crop, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
+            Row(_crop, _keepShape, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
         var edit = Row(_up, _down, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,
             Caption("Poster year:"), _year, Caption("line:"), _subtitle, _keepRepeats);
@@ -158,7 +159,7 @@ public class LibraryForm : Form
         _year.Leave += (s, e) => SaveWords(_year, "year");
         _subtitle.Leave += (s, e) => SaveWords(_subtitle, "subtitle");
         _keepRepeats.Click += (s, e) => SaveKeepRepeats();
-        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats })
+        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats, _keepShape })
             box.CheckedChanged += (s, e) => { EnableOptions(); QueuePreview(); };
         _style.SelectedIndexChanged += (s, e) => QueuePreview();
         _preset.Items.Add(NoPreset);
@@ -520,6 +521,7 @@ public class LibraryForm : Form
             Gallery = _gallery.Checked,
             Dark = _dark.Checked,
             Labels = _labels.Checked,
+            KeepShape = _keepShape.Checked,
             RemoveRepeats = _repeats.Checked,
             Colour = _preset.SelectedIndex > 0 ? new ColourPresets(_presets.Path).Get((string)_preset.SelectedItem)?.OrNull() : null,
             ProportionalWidth = _proportional.Checked,

@@ -37,9 +37,17 @@ public class SlitScanRenderer : IAnalysisRenderer
         {
             timeline.GetSlice(x, settings.Width, out var first, out var last);
             var slit = analysis.Samples[(first + last - 1) / 2].Slit;
+            var empty = timeline.BarPixels(x, settings.Width, settings.Height, settings.KeepShape);
+            var inside = settings.Height - 2 * empty;
+            var background = settings.Background;
             for (int y = 0; y < settings.Height; y++)
             {
-                var row = (int)((long)y * MovieAnalysis.Rows / settings.Height) * 3;
+                if (y < empty || y >= settings.Height - empty)
+                {
+                    image.Set(x, y, image.Film(background.R, background.G, background.B));
+                    continue;
+                }
+                var row = (int)((long)(y - empty) * MovieAnalysis.Rows / inside) * 3;
                 image.Set(x, y, image.Film(slit[row], slit[row + 1], slit[row + 2]));
             }
         }

@@ -52,6 +52,7 @@
     <Compile Include="LibraryTests.cs" />
     <Compile Include="GalleryTests.cs" />
     <Compile Include="ColourTests.cs" />
+    <Compile Include="ShapeTests.cs" />
     <Compile Include="CLITests.cs" />
     <Compile Include="DebugTests.cs" />
     <Compile Include="VideoProcessingTests.cs" />

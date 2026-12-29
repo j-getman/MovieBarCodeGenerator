@@ -32,6 +32,12 @@ public class AnalysisSample
     public byte[] Slit { get; set; }
     /// <summary>A small copy of the frame: ThumbnailWidth * ThumbnailHeight * 3 sRGB values.</summary>
     public byte[] Thumbnail { get; set; }
+    /// <summary>
+    /// The bars this frame had, per side, of <see cref="MovieAnalysis.Rows"/> and <see cref="MovieAnalysis.Columns"/>.
+    /// The values above are already stretched without them.
+    /// </summary>
+    public int BarY { get; set; }
+    public int BarX { get; set; }
 }
 
 /// <summary>
@@ -40,6 +46,8 @@ public class AnalysisSample
 public class MovieAnalysis
 {
     public const int Rows = 540;
+    /// <summary>The width frames are read at.</summary>
+    public const int Columns = 256;
 
     public double Duration { get; set; }
     /// <summary>Size of the analysed picture in the source, after cropping.</summary>
@@ -48,6 +56,7 @@ public class MovieAnalysis
     public int ThumbnailWidth { get; set; }
     public int ThumbnailHeight { get; set; }
     public IList<AnalysisSample> Samples { get; set; } = new List<AnalysisSample>();
+    public bool ChangesShape => Samples.Any(x => x.BarY != Samples[0].BarY || x.BarX != Samples[0].BarX);
 }
 
 public class AnalysisSettings
@@ -104,5 +113,8 @@ public class AnalysisSettings
         + (ToneMap == null ? "" : "|tonemap=" + ToneMap) + (PeakNits == null ? "" : "|peak=" + PeakNits);
 
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
-    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}|hdr=1" + DescribeSource();
+    public virtual string Describe() => DescribeEarlier() + (RemoveBlackBars ? "|shapes=1" : "");
+
+    /// <summary>The key before shapes were read shot by shot, to tell an old scan from none.</summary>
+    internal string DescribeEarlier() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}|hdr=1" + DescribeSource();
 }

@@ -34,6 +34,8 @@ public class GalleryLook
     public bool Dark { get; set; }
     /// <summary>Write each row's title under it.</summary>
     public bool Labels { get; set; }
+    /// <summary>See <see cref="RenderSettings.KeepShape"/>.</summary>
+    public bool KeepShape { get; set; }
 
     /// <summary>Applied to the films and swatches; paper and ink only move to the output space.</summary>
     public ColourSettings Colour { get; set; }
@@ -316,6 +318,7 @@ public static class GalleryComposer
             Start = film.Range?.Start ?? 0,
             End = film.Range?.End,
             Background = look.PaperSource,
+            KeepShape = look.KeepShape,
             Colour = look.Colour,
         };
         var pixels = style.Render(film.Analysis, settings);

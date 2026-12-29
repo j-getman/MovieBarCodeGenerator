@@ -48,6 +48,8 @@ public class RenderSettings
     public double? End { get; set; }
     /// <summary>What shows around round pictures that have no dark ground of their own.</summary>
     public System.Drawing.Color Background { get; set; } = System.Drawing.Color.White;
+    /// <summary>Columns and slit scan: leave the bars of shots that had them empty instead of stretching.</summary>
+    public bool KeepShape { get; set; }
     /// <summary>Null to change nothing; see <see cref="ColourSettings.OrNull"/>.</summary>
     public ColourSettings Colour { get; set; }
 }

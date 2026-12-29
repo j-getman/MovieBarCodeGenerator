@@ -163,6 +163,13 @@ public static class Comparison
         else if (Math.Abs(offset) >= 6)
             findings.Add($"Black level: {lifted} has lighter blacks, by {Math.Abs(offset)} levels.");
 
+        var (x, y) = (Shapes.Of(first.Analysis), Shapes.Of(second.Analysis));
+        // Shapes under a twentieth of the film apart, or hardly seen, are the same framing.
+        bool Has(IReadOnlyList<ShapeShare> shapes, ShapeShare wanted) =>
+            wanted.Share < 0.02 || Math.Abs(shapes.Where(s => Math.Abs(s.Aspect / wanted.Aspect - 1) < 0.04).Sum(s => s.Share) - wanted.Share) < 0.1;
+        if (!x.All(s => Has(y, s)) || !y.All(s => Has(x, s)))
+            findings.Add($"Framing: the copies differ (A {Shapes.List(x)}; B {Shapes.List(y)}). Each is measured on its own picture.");
+
         if (Math.Abs(first.Analysis.Duration - second.Analysis.Duration) > 2)
             findings.Add("The lengths differ, so 'by proportion' may not put the same scenes under each other.");
         return findings;
@@ -175,6 +182,8 @@ public static class Comparison
         var text = new StringBuilder();
         text.AppendLine("A: " + first.Name);
         text.AppendLine("B: " + second.Name);
+        text.AppendLine("Picture shapes A: " + Shapes.List(Shapes.Of(first.Analysis)));
+        text.AppendLine("Picture shapes B: " + Shapes.List(Shapes.Of(second.Analysis)));
         text.AppendLine();
         void Row(string name, string x, string y) => text.AppendLine($"{name,-16}{x,-22}{y}".TrimEnd());
         string N(double value) => value.ToString("0.0", CultureInfo.InvariantCulture);
@@ -194,7 +203,7 @@ public static class Comparison
         text.AppendLine();
         var findings = Findings(first, second, a, b);
         if (findings.Count == 0)
-            text.AppendLine("No tag or black level differences found.");
+            text.AppendLine("No tag, black level or framing differences found.");
         foreach (var finding in findings)
             text.AppendLine("- " + finding);
         text.AppendLine();

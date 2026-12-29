@@ -52,8 +52,21 @@ public class CropDetector
     public CropDetector(FfmpegWrapper ffmpeg) => _ffmpeg = ffmpeg;
 
     /// <returns>Null if there is nothing to remove.</returns>
-    public CropRectangle Detect(string inputPath, MediaInfo mediaInfo, CancellationToken cancellationToken, Action<string> log = null)
+    public CropRectangle Detect(string inputPath, MediaInfo mediaInfo, CancellationToken cancellationToken, Action<string> log = null) =>
+        Look(inputPath, mediaInfo, false, cancellationToken, log, out _);
+
+    /// <summary>
+    /// For a film that changes shape, the bars that every shape has: <paramref name="widened"/> is then true if
+    /// that is less than <see cref="Detect"/> would cut. Twice as many frames are looked at.
+    /// </summary>
+    public CropRectangle DetectLargest(
+        string inputPath, MediaInfo mediaInfo, CancellationToken cancellationToken, Action<string> log, out bool widened) =>
+        Look(inputPath, mediaInfo, true, cancellationToken, log, out widened);
+
+    private CropRectangle Look(
+        string inputPath, MediaInfo mediaInfo, bool largest, CancellationToken cancellationToken, Action<string> log, out bool widened)
     {
+        widened = false;
         int width = mediaInfo.Width, height = mediaInfo.Height;
         if (width <= 0 || height <= 0)
         {
@@ -63,9 +76,9 @@ public class CropDetector
         log?.Invoke("Looking for black bars...");
         var rows = new List<byte[]>();
         var columns = new List<byte[]>();
-        for (int i = 0; i < FrameCount; i++)
+        void Read(double position)
         {
-            var time = mediaInfo.Duration.TotalSeconds * (0.04 + 0.9 * i / (FrameCount - 1));
+            var time = mediaInfo.Duration.TotalSeconds * position;
             var args = $"-nostdin -hide_banner -loglevel error -ss {time.ToInvariantString()} -i {ProcessArguments.Quote(inputPath)}"
                 + " -map 0:V:0 -frames:v 1 -vf format=gray -f rawvideo -pix_fmt gray -";
             foreach (var frame in _ffmpeg.ReadRawFrames(args, width * height, cancellationToken))
@@ -75,6 +88,9 @@ public class CropDetector
             }
         }
 
+        for (int i = 0; i < FrameCount; i++)
+            Read(0.04 + 0.9 * i / (FrameCount - 1));
+
         if (rows.Count < 3)
         {
             return null;
@@ -82,6 +98,18 @@ public class CropDetector
 
         FindPicture(rows, height, out var y, out var pictureHeight);
         FindPicture(columns, width, out var x, out var pictureWidth);
+        if (!largest && (ChangesShape(rows, height) || ChangesShape(columns, width)))
+            log?.Invoke("This film seems to change shape. Explore and Library follow it shot by shot; these bars are cut once for the whole film.");
+        if (largest && (y > 0 || x > 0))
+        {
+            // Frames between the first ones, so that a shape seen a tenth of the time is not missed.
+            for (int i = 0; i < FrameCount; i++)
+                Read(0.04 + 0.9 * (i + 0.5) / FrameCount);
+            var (newY, newX) = (Taller(rows, height, y), Taller(columns, width, x));
+            widened = newY < y || newX < x;
+            (y, x) = (newY, newX);
+            (pictureHeight, pictureWidth) = (height - 2 * y, width - 2 * x);
+        }
         if (pictureWidth == width && pictureHeight == height)
         {
             return null;
@@ -141,6 +169,54 @@ public class CropDetector
                 return (byte)i;
         }
         return 255;
+    }
+
+    /// <summary>The bar of one frame on each side, or null for a frame too dark or uneven to say.</summary>
+    private static int? EvenBar(byte[] profile)
+    {
+        int first = 0, last = profile.Length - 1;
+        while (first < profile.Length && profile[first] <= BlackLevel)
+            first++;
+        while (last > first && profile[last] <= BlackLevel)
+            last--;
+        if (first >= profile.Length || last - first + 1 < profile.Length * 0.4
+            || Math.Abs(first - (profile.Length - 1 - last)) > Math.Max(2, profile.Length / 100))
+            return null;
+        return Math.Min(first, profile.Length - 1 - last);
+    }
+
+    private static bool ChangesShape(List<byte[]> profiles, int length)
+    {
+        var tolerance = Math.Max(3, length / 50);
+        var bars = profiles.Select(EvenBar).Where(x => x != null).Select(x => x.Value).ToList();
+        // Two different shapes, each seen at least three times.
+        var seen = bars.Where(x => bars.Count(o => Math.Abs(o - x) <= tolerance) >= 3).ToList();
+        return seen.Count > 0 && seen.Max() - seen.Min() > 2 * tolerance;
+    }
+
+    /// <summary>A smaller bar than the usual one, if at least two frames have light outside it on both sides.</summary>
+    private static int Taller(List<byte[]> profiles, int length, int usual)
+    {
+        var tolerance = Math.Max(3, length / 100);
+        var smaller = profiles
+            .Select(p =>
+            {
+                int first = 0, last = length - 1;
+                while (first < length && p[first] <= BlackLevel)
+                    first++;
+                while (last > first && p[last] <= BlackLevel)
+                    last--;
+                // A subtitle lights one bar, not both.
+                return first < usual - tolerance && length - 1 - last < usual - tolerance
+                    ? Math.Max(first, length - 1 - last) : (int?)null;
+            })
+            .Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToList();
+        if (smaller.Count < 2)
+            return usual;
+        var bar = smaller[1];
+        if (bar < Math.Max(3, length * 0.008))
+            return 0;
+        return bar + (bar & 1);
     }
 
     private static void FindPicture(List<byte[]> profiles, int length, out int start, out int size)

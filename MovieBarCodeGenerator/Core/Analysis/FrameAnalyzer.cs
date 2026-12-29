@@ -22,7 +22,7 @@ namespace MovieBarCodeGenerator.Core.Analysis;
 
 public class FrameAnalyzer
 {
-    private const int SqueezedWidth = 256;
+    private const int SqueezedWidth = MovieAnalysis.Columns;
     private const int SlitWidth = 2;
     private const int FrameWidth = SqueezedWidth + SlitWidth;
     private const int ThumbnailLongSide = 192;
@@ -44,8 +44,10 @@ public class FrameAnalyzer
             throw new FormatException("Could not parse the video size.");
         }
 
+        // Cut to the largest shape the film takes; smaller ones are found sample by sample below.
+        var widened = false;
         var crop = settings.RemoveBlackBars
-            ? new CropDetector(_ffmpeg).Detect(inputPath, mediaInfo, cancellationToken, log)
+            ? new CropDetector(_ffmpeg).DetectLargest(inputPath, mediaInfo, cancellationToken, log, out widened)
             : null;
 
         var duration = mediaInfo.Duration.TotalSeconds;
@@ -67,6 +69,8 @@ public class FrameAnalyzer
 
         byte[] previousFrame = null;
         AnalysisSample previous = null;
+        var rowLines = new List<Lines>();
+        var columnLines = new List<Lines>();
         foreach (var frame in _ffmpeg.ReadRawFrames(args, FrameWidth * MovieAnalysis.Rows * 3, cancellationToken))
         {
             if (analysis.Samples.Count >= count)
@@ -86,6 +90,11 @@ public class FrameAnalyzer
             }
             sample.Time = analysis.Samples.Count * step;
             analysis.Samples.Add(sample);
+            if (settings.RemoveBlackBars)
+            {
+                rowLines.Add(repeated ? rowLines[rowLines.Count - 1] : Measure(frame, MovieAnalysis.Rows, SqueezedWidth, FrameWidth, 1));
+                columnLines.Add(repeated ? columnLines[columnLines.Count - 1] : Measure(frame, SqueezedWidth, MovieAnalysis.Rows, 1, FrameWidth));
+            }
             progress?.Report((double)analysis.Samples.Count / count);
         }
 
@@ -94,7 +103,60 @@ public class FrameAnalyzer
             throw new InvalidDataException("FFmpeg did not return any frame.");
         }
 
+        if (settings.RemoveBlackBars)
+            ApplyShapes(analysis, rowLines, columnLines, widened);
+
         return analysis;
+    }
+
+    private static void ApplyShapes(MovieAnalysis analysis, List<Lines> rows, List<Lines> columns, bool widened)
+    {
+        var times = CutDetector.Detect(analysis);
+        var shots = new List<int> { 0 };
+        var next = 0;
+        for (int i = 1; i < analysis.Samples.Count && next < times.Count; i++)
+        {
+            if (analysis.Samples[i].Time >= times[next] - 1e-9)
+            {
+                shots.Add(i);
+                next++;
+            }
+        }
+
+        var barY = Shapes.Find(rows, shots, widened);
+        var barX = Shapes.Find(columns, shots, widened);
+        if (barY == null && barX == null)
+            return;
+        for (int i = 0; i < analysis.Samples.Count; i++)
+        {
+            analysis.Samples[i] = Shapes.Stretch(
+                analysis.Samples[i], analysis.ThumbnailWidth, analysis.ThumbnailHeight, barY?[i] ?? 0, barX?[i] ?? 0);
+        }
+    }
+
+    /// <summary>The brightness of each line of a frame, whose pixels are "along" apart and lines "across" apart.</summary>
+    private static Lines Measure(byte[] frame, int lines, int pixels, int across, int along)
+    {
+        var result = new Lines { Level = new byte[lines], Covered = new byte[lines] };
+        var histogram = new int[256];
+        for (int line = 0; line < lines; line++)
+        {
+            Array.Clear(histogram, 0, histogram.Length);
+            for (int pixel = 0; pixel < pixels; pixel++)
+            {
+                var at = (line * across + pixel * along) * 3;
+                histogram[(frame[at] * 54 + frame[at + 1] * 183 + frame[at + 2] * 19) >> 8]++;
+            }
+            var black = 0;
+            for (int level = 0; level <= 12; level++)
+                black += histogram[level];
+            result.Covered[line] = (byte)((pixels - black) * 255 / pixels);
+            int top = 0, below = histogram[0];
+            while (top < 255 && below < pixels * 0.98)
+                below += histogram[++top];
+            result.Level[line] = (byte)top;
+        }
+        return result;
     }
 
     internal static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, AnalysisSettings settings, bool isHdr)

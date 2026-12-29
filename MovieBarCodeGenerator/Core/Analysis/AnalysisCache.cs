@@ -41,7 +41,16 @@ public class AnalysisCache
     /// <summary>
     /// Null when the input is not a local file (an URL for instance): such inputs are not cached.
     /// </summary>
-    public string GetCachePath(string inputPath, AnalysisSettings settings)
+    public string GetCachePath(string inputPath, AnalysisSettings settings) => PathFor(inputPath, settings.Describe());
+
+    /// <summary>Whether an earlier version scanned this file, which now has to be scanned again.</summary>
+    public bool HasEarlier(string inputPath, AnalysisSettings settings)
+    {
+        var path = settings.RemoveBlackBars ? PathFor(inputPath, settings.DescribeEarlier()) : null;
+        return path != null && File.Exists(path) && !File.Exists(GetCachePath(inputPath, settings));
+    }
+
+    private string PathFor(string inputPath, string description)
     {
         if (!File.Exists(inputPath))
         {
@@ -49,7 +58,7 @@ public class AnalysisCache
         }
 
         var file = new FileInfo(inputPath);
-        var key = $"{FormatVersion}|{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{settings.Describe()}";
+        var key = $"{FormatVersion}|{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{description}";
         using var sha = SHA256.Create();
         var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
         var name = BitConverter.ToString(hash, 0, 16).Replace("-", "").ToLowerInvariant();
@@ -111,6 +120,16 @@ public class AnalysisCache
                 writer.Write(sample.Slit);
                 writer.Write(sample.Thumbnail);
             }
+            // Only films that change shape carry this.
+            if (analysis.ChangesShape || analysis.Samples.Any(x => x.BarY != 0 || x.BarX != 0))
+            {
+                writer.Write((byte)1);
+                foreach (var sample in analysis.Samples)
+                {
+                    writer.Write((ushort)sample.BarY);
+                    writer.Write((ushort)sample.BarX);
+                }
+            }
         }
 
         File.Delete(cachePath);
@@ -152,6 +171,14 @@ public class AnalysisCache
                 sample.Slit = ReadExactly(reader, MovieAnalysis.Rows * 3);
                 sample.Thumbnail = ReadExactly(reader, thumbnailSize);
                 analysis.Samples.Add(sample);
+            }
+            if (reader.ReadBytes(1).Length == 1)
+            {
+                foreach (var sample in analysis.Samples)
+                {
+                    sample.BarY = reader.ReadUInt16();
+                    sample.BarX = reader.ReadUInt16();
+                }
             }
             return analysis;
         }

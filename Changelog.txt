@@ -1,5 +1,7 @@
-Unreleased
+Version 2.2.0
 ------------------------
+- [added] Films that change shape are cropped shot by shot; "Keep the changing shape" (--keep-shape) shows the change instead.
+- [added] Version and date in window titles and About.
 - [added] "Compare with..." in Explore: two copies side by side with their color numbers and tags.
 - [added] Color controls and presets (--color), sRGB / Display P3 / Adobe RGB output with ICC profiles, 16 bit PNG and TIFF.
 - [added] Overrides for source matrix, range and HDR tone mapping.

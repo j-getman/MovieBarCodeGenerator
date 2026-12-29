@@ -66,6 +66,7 @@
     <Compile Include="Core\ProcessArguments.cs" />
     <Compile Include="GUI\ColourForm.cs" />
     <Compile Include="GUI\CompareForm.cs" />
+    <Compile Include="Core\Analysis\Shapes.cs" />
     <Compile Include="Core\Analysis\Comparison.cs" />
     <Compile Include="Core\Rendering\ComparisonRenderer.cs" />
     <Compile Include="Core\Colour\SliceColours.cs" />

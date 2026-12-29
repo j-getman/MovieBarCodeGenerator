@@ -73,6 +73,8 @@ public class LibraryOptions
     public bool Gallery { get; set; }
     public bool Dark { get; set; }
     public bool Labels { get; set; }
+    /// <summary>See <see cref="RenderSettings.KeepShape"/>.</summary>
+    public bool KeepShape { get; set; }
     /// <summary>Leave out openings and credits found to recur across the episodes of a season.</summary>
     public bool RemoveRepeats { get; set; }
     /// <summary>Null to leave colours as they are.</summary>
@@ -249,6 +251,8 @@ public class LibraryRunner
                         if (warning != null)
                             summary.Warnings.Add($"{name}: {warning}");
                         log?.Invoke($"{(cached ? "Cached" : "Analysed")}: {name}");
+                        if (Shapes.Note(analysis) is { } note)
+                            log?.Invoke($"{name}: {note}");
                     }
                 }
                 catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex.InnerException is System.ComponentModel.Win32Exception))
@@ -445,6 +449,7 @@ public class LibraryRunner
     private static string Describe(IAnalysisRenderer style, LibraryOptions options) =>
         $"{style.Name}|{options.Width}|{options.Height}|{options.BarWidth}|{options.Dpi}|{options.ProportionalWidth}|"
         + Settings(options).Describe()
+        + (options.KeepShape ? "|keepshape" : "")
         + (options.Gallery ? $"|gallery|{options.Dark}|{options.Labels}" : "")
         + (options.Colour == null ? "" : "|colour|" + options.Colour);
 
@@ -471,6 +476,7 @@ public class LibraryRunner
                 Start = film.Range.Start,
                 End = film.Range.End,
                 Colour = options.Colour,
+                KeepShape = options.KeepShape,
             };
             var pixels = style.Render(film.Analysis, settings);
             if (pixels.Deep != null)
@@ -485,7 +491,7 @@ public class LibraryRunner
     {
         var width = options.Width ?? (options.Height == null ? GalleryWidth : OutputSize.Paired(options.Height.Value, 0.8, sideIsWidth: false));
         var height = options.Height ?? OutputSize.Paired(width, 0.8, sideIsWidth: true);
-        return new GalleryLook { Width = width, Height = height, Dark = options.Dark, Labels = options.Labels, Colour = options.Colour };
+        return new GalleryLook { Width = width, Height = height, Dark = options.Dark, Labels = options.Labels, KeepShape = options.KeepShape, Colour = options.Colour };
     }
 
     private static LibraryPicture Single(
@@ -625,6 +631,7 @@ public class LibraryRunner
 
         var results = new Dictionary<LibraryItem, LibraryItemResult>();
         var missing = new HashSet<LibraryItem>();
+        var stale = false;
         foreach (var x in group.Items.Where(x => x.Include && group.Include || x == item))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -641,6 +648,7 @@ public class LibraryRunner
                 {
                     missing.Add(x);
                     result.Error = "not scanned yet";
+                    stale |= _cache.HasEarlier(x.File.FullPath, Settings(options));
                     continue;
                 }
                 result.Range = RangeOf(analysis, group, options, out _);
@@ -662,7 +670,8 @@ public class LibraryRunner
         {
             return new LibraryPreview
             {
-                Message = wanted.Count == 1 ? "Not scanned yet with these settings." : $"Not scanned yet with these settings: {wanted.Count(missing.Contains)} of {wanted.Count} files.",
+                Message = stale ? "Scanned by an earlier version: Make images scans it again, to follow films that change shape."
+                    : wanted.Count == 1 ? "Not scanned yet with these settings." : $"Not scanned yet with these settings: {wanted.Count(missing.Contains)} of {wanted.Count} files.",
             };
         }
         FindRepeats(single, options, results, null, cancellationToken);

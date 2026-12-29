@@ -59,7 +59,8 @@ public class ColumnsRenderer : IAnalysisRenderer
                 }
                 else
                 {
-                    Fill(image, bar, columns[index]);
+                    var empty = _smoothed ? 0 : timeline.BarPixels(index, barCount, bar.Length, settings.KeepShape);
+                    Fill(image, bar, columns[index], empty, settings.Background);
                 }
                 drawn = index;
             }
@@ -71,7 +72,7 @@ public class ColumnsRenderer : IAnalysisRenderer
         return image;
     }
 
-    private void Fill(PixelImage image, Colored[] bar, float[] column)
+    private void Fill(PixelImage image, Colored[] bar, float[] column, int empty, System.Drawing.Color background)
     {
         var height = bar.Length;
         if (_smoothed)
@@ -84,8 +85,14 @@ public class ColumnsRenderer : IAnalysisRenderer
                 bar[y] = colour;
             return;
         }
+        var inside = height - 2 * empty;
         for (int y = 0; y < height; y++)
-            bar[y] = image.Encode(Sample(column, 0, y, height), Sample(column, 1, y, height), Sample(column, 2, y, height));
+        {
+            var at = y - empty;
+            bar[y] = at < 0 || at >= inside
+                ? image.Film(background.R, background.G, background.B)
+                : image.Encode(Sample(column, 0, at, inside), Sample(column, 1, at, inside), Sample(column, 2, at, inside));
+        }
     }
 
     /// <summary>Value of one channel of a column resized to <paramref name="height"/> rows.</summary>

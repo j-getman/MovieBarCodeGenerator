@@ -113,6 +113,10 @@ This parameter can be set multiple times.",
             "Detect and remove black bars (letterbox, pillarbox).\nDefaults to False.",
             x => arguments.RemoveBlackBars = x != null);
 
+        options.Add("keep-shape",
+            "With --crop, for films that change shape: columns and slit scan leave the bars of those shots empty.",
+            x => arguments.KeepShape = x != null);
+
         options.Add("fast",
             "Only decode keyframes. Much faster, but each bar shows the keyframe nearest to it.\nDefaults to False.",
             x => arguments.Fast = x != null);
@@ -454,7 +458,7 @@ This parameter can be set multiple times.",
         OutputSize.Custom(width.ToString(), height.ToString());
         return new GalleryLook
         {
-            Width = width, Height = height, Dark = arguments.Dark, Labels = arguments.Labels, Colour = arguments.Colour,
+            Width = width, Height = height, Dark = arguments.Dark, Labels = arguments.Labels, KeepShape = arguments.KeepShape, Colour = arguments.Colour,
         };
     }
 
@@ -660,8 +664,11 @@ This parameter can be set multiple times.",
                 Console.WriteLine($"Analysing: {percent}%");
             }
         });
-        return new AnalysisProvider(_ffmpegWrapper, cache)
+        var analysis = new AnalysisProvider(_ffmpegWrapper, cache)
             .GetAnalysis(parameters.InputPath, settings, CancellationToken.None, progress, x => Console.WriteLine(x));
+        if (Shapes.Note(analysis) is { } note)
+            Console.WriteLine(note);
+        return analysis;
     }
 
     private FilmRange GetRange(RawArguments arguments, BarCodeParameters parameters)
@@ -767,6 +774,7 @@ This parameter can be set multiple times.",
             KeyframesOnly = arguments.Fast,
             SkipCredits = arguments.SkipCredits,
             RemoveRepeats = arguments.RemoveRepeats,
+            KeepShape = arguments.KeepShape,
             Colour = arguments.Colour,
             Source = arguments.Source,
             Gallery = arguments.Gallery,
@@ -928,6 +936,7 @@ This parameter can be set multiple times.",
             Start = parameters.Range?.Start ?? 0,
             End = parameters.Range?.End,
             Colour = arguments.Colour,
+            KeepShape = arguments.KeepShape,
         };
 
         foreach (var (style, path) in outputs)
@@ -1008,6 +1017,7 @@ class RawArguments
     public string RawDpi { get; set; }
     public int? Dpi { get; set; }
     public bool RemoveBlackBars { get; set; }
+    public bool KeepShape { get; set; }
     public bool Fast { get; set; }
     public string RawTrimStart { get; set; }
     public string RawTrimEnd { get; set; }
