@@ -18,6 +18,7 @@
 
 using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Library;
 using MovieBarCodeGenerator.Core.Rendering;
 using System.Collections.Generic;
 using System.Drawing;
@@ -40,7 +41,12 @@ public class ExploreForm : Form
     private readonly Button _browse = new() { Text = "Browse...", AutoSize = true };
     private readonly Button _scan = new() { Text = "Scan", AutoSize = true };
     private readonly ComboBox _style = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    private readonly ComboBox _size = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly SizePicker _size = new(WindowSize);
+    private readonly CheckBox _gallery = new() { Text = "Gallery poster", AutoSize = true };
+    private readonly CheckBox _dark = new() { Text = "Black", AutoSize = true, Enabled = false };
+    private readonly TextBox _title = new() { Width = 150, Enabled = false };
+    private readonly TextBox _year = new() { Width = 45, Enabled = false };
+    private readonly TextBox _under = new() { Width = 150, Enabled = false };
     private readonly NumericUpDown _barWidth = new() { Minimum = 1, Maximum = 500, Value = 1, Width = 55 };
     private readonly TextBox _trimStart = new() { Width = 60 };
     private readonly TextBox _trimEnd = new() { Width = 60 };
@@ -69,7 +75,7 @@ public class ExploreForm : Form
         _cache = cache ?? new AnalysisCache(null);
 
         Text = "Movie BarCode Generator - Explore";
-        ClientSize = new Size(960, 620);
+        ClientSize = new Size(1100, 700);
         MinimumSize = new Size(640, 420);
         StartPosition = FormStartPosition.CenterParent;
         AllowDrop = true;
@@ -78,9 +84,6 @@ public class ExploreForm : Form
         _crop.Checked = removeBlackBars;
         _style.Items.AddRange(StyleCatalog.All.Select(x => (object)x.DisplayName).ToArray());
         _style.SelectedIndex = 0;
-        _size.Items.Add(WindowSize);
-        _size.Items.AddRange(OutputSize.PresetNames.Cast<object>().ToArray());
-        _size.SelectedIndex = 0;
 
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         Control Caption(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(8, 7, 0, 0) };
@@ -95,6 +98,8 @@ public class ExploreForm : Form
             Caption("end:"), _trimEnd,
             _skipCredits, _save,
         });
+        toolbar.SetFlowBreak(_save, true);
+        toolbar.Controls.AddRange(new Control[] { _gallery, _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(4) };
         bottom.Controls.Add(_status);
@@ -111,7 +116,12 @@ public class ExploreForm : Form
         _scan.Click += async (s, e) => await ScanOrCancel();
         _save.Click += async (s, e) => await SavePicture();
         _style.SelectedIndexChanged += async (s, e) => await Restyle();
-        _size.SelectedIndexChanged += async (s, e) => await Restyle();
+        _size.Changed += async (s, e) => await Restyle();
+        _gallery.CheckedChanged += async (s, e) => await ToggleGallery();
+        _dark.CheckedChanged += async (s, e) => await Restyle();
+        _title.TextChanged += async (s, e) => await Restyle();
+        _year.TextChanged += async (s, e) => await Restyle();
+        _under.TextChanged += async (s, e) => await Restyle();
         _barWidth.ValueChanged += async (s, e) => await Restyle();
         _trimStart.TextChanged += async (s, e) => await Restyle();
         _trimEnd.TextChanged += async (s, e) => await Restyle();
@@ -173,6 +183,9 @@ public class ExploreForm : Form
             _analysis = analysis;
             _analysedPath = path;
             _save.Enabled = true;
+            var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
+            _title.Text = title;
+            _year.Text = year ?? "";
             _status.Text = $"Scanned {FormatTime(analysis.Duration)}. Styles and sizes now change without decoding again.";
         }
         catch (OperationCanceledException)
@@ -212,7 +225,38 @@ public class ExploreForm : Form
         return new Size(Math.Max(8, (int)(target.Width * scale)), Math.Max(8, (int)(target.Height * scale)));
     }
 
-    private OutputSize TargetSize() => OutputSize.Parse((string)_size.SelectedItem);
+    private OutputSize TargetSize() => _size.Value;
+
+    /// <summary>Posters are upright: swap the screen size for a 4:5 sheet and back.</summary>
+    private async Task ToggleGallery()
+    {
+        _dark.Enabled = _title.Enabled = _year.Enabled = _under.Enabled = _gallery.Checked;
+        if (_gallery.Checked && _size.Choice == WindowSize)
+            _size.Choice = "4x5";
+        else if (!_gallery.Checked && _size.Choice == "4x5")
+            _size.Choice = WindowSize;
+        await Restyle();
+    }
+
+    /// <summary>The words and paper of a poster, taken on the window's thread; null for a plain picture.</summary>
+    private (string Title, string Year, string Under, bool Dark)? Poster() =>
+        _gallery.Checked ? (_title.Text, _year.Text, _under.Text, _dark.Checked) : null;
+
+    private static Bitmap Draw(
+        MovieAnalysis analysis, IAnalysisRenderer style, Size size, int barWidth, FilmRange range,
+        (string Title, string Year, string Under, bool Dark)? poster)
+    {
+        if (poster == null)
+            return style.Render(analysis, Settings(size, barWidth, range)).ToBitmap();
+
+        var (title, year, under, dark) = poster.Value;
+        var look = new GalleryLook { Width = size.Width, Height = size.Height, Dark = dark };
+        var film = new PosterFilm { Title = title, Analysis = analysis, Range = range };
+        return style is DiscRenderer
+            ? GalleryComposer.Single(film, title, year, under, look)
+            : GalleryComposer.Strips(new[] { new SheetRow { Load = () => film } }, style, barWidth,
+                new GalleryText { Title = title, Year = year, Side = under }, look);
+    }
 
     private async Task Restyle()
     {
@@ -222,14 +266,15 @@ public class ExploreForm : Form
 
         var version = ++_renderVersion;
         var style = SelectedStyle;
-        var target = TargetSize();
-        var size = PreviewSize(target);
-        // Bars keep the proportion they will have in the saved picture.
-        var barWidth = Math.Max(1, (int)Math.Round((double)_barWidth.Value * size.Width / target.Width));
+        var poster = Poster();
         try
         {
+            var target = TargetSize();
+            var size = PreviewSize(target);
+            // Bars keep the proportion they will have in the saved picture.
+            var barWidth = Math.Max(1, (int)Math.Round((double)_barWidth.Value * size.Width / target.Width));
             var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
-            var bitmap = await Task.Run(() => style.Render(analysis, Settings(size, barWidth, range)).ToBitmap());
+            var bitmap = await Task.Run(() => Draw(analysis, style, size, barWidth, range, poster));
             if (version != _renderVersion || IsDisposed)
             {
                 bitmap.Dispose();
@@ -239,7 +284,8 @@ public class ExploreForm : Form
             _preview.SizeMode = PictureBoxSizeMode.CenterImage;
             _preview.Image = bitmap;
             previous?.Dispose();
-            _shownStyle = style;
+            // Hovering reads times off a plain picture only.
+            _shownStyle = poster == null ? style : null;
             _shownSize = size;
             _shownRange = range;
         }
@@ -310,11 +356,11 @@ public class ExploreForm : Form
             var style = SelectedStyle;
             var target = TargetSize();
             var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
-            var settings = Settings(new Size(target.Width, target.Height), (int)_barWidth.Value, range);
+            var (barWidth, poster) = ((int)_barWidth.Value, Poster());
             _status.Text = "Saving...";
             await Task.Run(() =>
             {
-                using var bitmap = style.Render(analysis, settings).ToBitmap();
+                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster);
                 if (target.Dpi != null)
                     bitmap.SetResolution(target.Dpi.Value, target.Dpi.Value);
                 bitmap.Save(path, ImageFormatFor(path));

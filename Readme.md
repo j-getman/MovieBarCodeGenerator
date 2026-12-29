@@ -38,6 +38,7 @@ On the command line:
 | ridgeline | stacked traces, height is brightness |
 | slitscan | the centre pixel column of real frames |
 | shots | one block per shot, as wide as the shot is long |
+| disc | the strip wrapped clockwise from twelve o'clock, top of the frame outermost, empty centre |
 
 Palette, rings, spiral and ridgeline are interpretations; use columns or smooth for measured colour.
 Shot changes and credits are estimated from the sampled frames (2000 by default, `--samples`).
@@ -50,10 +51,34 @@ Shot changes and credits are estimated from the sampled frames (2000 by default,
 | `--fast` | decode keyframes only; quicker on long films, but less exact |
 | `--size`, `--dpi` | WIDTHxHEIGHT, 12x8in, or a preset (see `--help`) |
 
+In Explore, "Save size" also takes a width and height of your own ("Custom"), optionally keeping the
+shape: 16 to 30000 pixels a side, at most 120 megapixels. The preview has the proportions of what
+will be saved. The library window offers the same.
+
 Without any of the new options, the command line behaves as before.
 
 Analyses are cached in `%LOCALAPPDATA%\MovieBarCodeGenerator\cache` (`--cache-dir`, `--no-cache`).
 The folder can be deleted at any time.
+
+## Gallery posters
+
+Tick "Gallery poster" (Explore) or "Gallery posters" (Library), or use `--layout=gallery`: a print-like
+sheet, white by default (`--background=black`), with the title top left, the season top right, six
+colour swatches from the pictures bottom left, and year, episode count and picture shape bottom right.
+
+    MovieBarCodeGenerator --in "Season 1" --poster --layout=gallery --heading="My Show" --subtitle="Season 1" --year 2022
+    MovieBarCodeGenerator --in film.mkv --layout=gallery --heading="My Film" --size=a2-portrait
+    MovieBarCodeGenerator --library "D:\Media" --layout=gallery --out "D:\Posters"
+
+A single film or episode becomes a large disc with its name and year; with `--style=disc`, several
+become a grid. Strips are unlabelled unless `--labels` (the "Labels" box). Sizes: 4x5 (default, 2400x3000),
+2x3, a4-portrait to a1-portrait, or your own. Long titles shrink to fit. The year is taken from the folder
+or file name and left out when unknown. In the library window the year and the small line of a show can be
+edited (in the corrections file: `year`, `subtitle`). Without `--year`, `--in` prints none.
+
+The posters use Montserrat and Anton, included under the SIL Open Font Licence
+([MovieBarCodeGenerator/Fonts](MovieBarCodeGenerator/Fonts)); if they cannot be loaded, installed
+Windows fonts are used. No show or film logos are added.
 
 ## Library mode: whole shows and film series
 
@@ -76,7 +101,9 @@ Samples, trailers, extras and second copies are listed but skipped. The largest 
 (`--prefer smallest`, or a word such as `--prefer 1080p`).
 
 It makes a strip per episode or film, a sheet per season, a poster per show grouped by season,
-and a poster per film series. `--make strips,seasons,shows,series` chooses, `--widths runtime`
+and a poster per film series. A show with one season gets only the season sheet, as a poster of the
+show would repeat it. In the gallery layout it also makes a disc poster per episode or film and a page
+of discs per season. `--make strips,seasons,shows,series,singles,discs` chooses, `--widths runtime`
 makes strips as long as their film, and `--style`, `--size` and `--dpi` work as usual.
 `--trim-start` and `--trim-end` leave the same credits out of every file; the corrections file can
 set them per show (`skip-start`, `skip-end`). `--skip-credits` guesses per file instead, and can
@@ -87,6 +114,19 @@ refused. Corrections and analyses live in the cache folder. A second run only re
 files, so an interrupted run can simply be started again. A moved library is recognised by file
 name, size and date. Images are redrawn when what they show has changed; an image you edited is
 kept unless you give `--overwrite`.
+
+### Repeated openings and credits
+
+`--remove-repeats` ("Remove repeated openings and credits", off by default) compares the episodes of
+each season and leaves out stretches of 20 to 200 seconds that recur in at least two others, wherever
+they fall: after a cold open, at the start, or at the end. Recaps made of short clips, repeated shots and
+still title cards are kept. With only two episodes, 40 seconds are asked. Every cut is listed with its
+times. To keep an episode whole, tick "Keep them in the selection" or add `cuts = no` to it in the
+corrections file. `--trim-start`, `--trim-end` and `--skip-credits` still apply. It works from the sampled
+frames, so a cut can be out by a few seconds, and an opening that changes its pictures every time is not found.
+
+The library window shows the selected episode, season or show in the chosen style and layout, drawn from
+what has been scanned before; it never reads a film for the preview.
 
 ### Over a network share
 

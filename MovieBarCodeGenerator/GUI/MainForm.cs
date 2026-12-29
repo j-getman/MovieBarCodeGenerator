@@ -1,4 +1,4 @@
-//Copyright 2011-2018 Melvyn Laily
+﻿//Copyright 2011-2018 Melvyn Laily
 //https://zerowidthjoiner.net
 
 //This file is part of MovieBarCodeGenerator.
@@ -45,6 +45,7 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
+        AddMoreStylesLink();
 
         var executingAssembly = Assembly.GetExecutingAssembly();
         Icon = Icon.ExtractAssociatedIcon(executingAssembly.Location);
@@ -330,6 +331,20 @@ Bar width: {parameters.BarWidth}");
             }
             catch { }
         }
+    }
+
+    /// <summary>The list of versions is the original ones; say where the others are.</summary>
+    private void AddMoreStylesLink()
+    {
+        var link = new LinkLabel
+        {
+            Text = "Disc, rings, palette, posters: see Explore",
+            AutoSize = true,
+            Location = new System.Drawing.Point(label9.Right + 12, label9.Top),
+        };
+        link.LinkClicked += exploreButton_Click;
+        groupBox2.Controls.Add(link);
+        link.BringToFront();
     }
 
     private void exploreButton_Click(object sender, EventArgs e)

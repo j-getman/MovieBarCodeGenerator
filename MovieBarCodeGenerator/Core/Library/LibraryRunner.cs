@@ -583,6 +583,8 @@ public class LibraryRunner
         var provider = new AnalysisProvider(_ffmpeg, _cache);
         var single = new LibraryPlan { Root = plan.Root };
         single.Groups.Add(group);
+        if (item != null)
+            item = group.Items.First(x => x.File == item.File);
 
         var results = new Dictionary<LibraryItem, LibraryItemResult>();
         var missing = new HashSet<LibraryItem>();
@@ -623,7 +625,7 @@ public class LibraryRunner
         {
             return new LibraryPreview
             {
-                Message = wanted.Count == 1 ? "Not scanned yet." : $"Not scanned yet: {wanted.Count(missing.Contains)} of {wanted.Count} files.",
+                Message = wanted.Count == 1 ? "Not scanned yet with these settings." : $"Not scanned yet with these settings: {wanted.Count(missing.Contains)} of {wanted.Count} files.",
             };
         }
         FindRepeats(single, options, results, null, cancellationToken);

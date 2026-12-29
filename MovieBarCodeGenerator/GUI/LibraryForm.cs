@@ -43,7 +43,21 @@ public class LibraryForm : Form
     private readonly TextBox _output = new() { Width = 430 };
     private readonly Button _browseOutput = new() { Text = "Browse...", AutoSize = true };
     private readonly ComboBox _style = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
-    private readonly ComboBox _size = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+    private readonly SizePicker _size = new(AutomaticSize);
+    private const string AutomaticSize = "Automatic";
+    private readonly CheckBox _gallery = Option("Gallery posters", false);
+    private readonly CheckBox _dark = Option("Black", false);
+    private readonly CheckBox _labels = Option("Labels", false);
+    private readonly CheckBox _singles = Option("Disc per episode or film", true);
+    private readonly CheckBox _discs = Option("Season disc pages", true);
+    private readonly CheckBox _repeats = Option("Remove repeated openings and credits", false);
+    private readonly CheckBox _keepRepeats = Option("Keep them in the selection", false);
+    private readonly TextBox _year = new() { Width = 45 };
+    private readonly TextBox _subtitle = new() { Width = 130 };
+    private readonly PictureBox _preview = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(32, 32, 32) };
+    private readonly Label _previewNote = new() { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleCenter };
+    private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 250 };
+    private int _previewVersion;
     private readonly CheckBox _strips = Option("Strips", true);
     private readonly CheckBox _seasons = Option("Season sheets", true);
     private readonly CheckBox _shows = Option("Show posters", true);
@@ -77,15 +91,12 @@ public class LibraryForm : Form
         _cache = cache ?? new AnalysisCache(null);
 
         Text = "Movie BarCode Generator - Library";
-        ClientSize = new Size(900, 640);
-        MinimumSize = new Size(700, 480);
+        ClientSize = new Size(1180, 720);
+        MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterParent;
 
         _style.Items.AddRange(StyleCatalog.All.Select(x => (object)x.DisplayName).ToArray());
         _style.SelectedIndex = 0;
-        _size.Items.Add("Automatic");
-        _size.Items.AddRange(OutputSize.PresetNames.Cast<object>().ToArray());
-        _size.SelectedIndex = 0;
 
         Control Caption(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(6, 7, 0, 0) };
         FlowLayoutPanel Row(params Control[] controls)
@@ -100,9 +111,11 @@ public class LibraryForm : Form
             Row(Caption("Media folder:"), _folder, _browse, _find),
             Row(Caption("Save images to:"), _output, _browseOutput),
             Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional),
-            Row(_crop, _skipCredits, _lowPriority, Caption("Files at once:"), _jobs),
+            Row(_gallery, _dark, _labels, _singles, _discs),
+            Row(_crop, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
-        var edit = Row(_up, _down, Caption("Selected show or series: skip at start"), _skipStart, Caption("at end"), _skipEnd);
+        var edit = Row(_up, _down, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,
+            Caption("Poster year:"), _year, Caption("line:"), _subtitle, _keepRepeats);
         edit.Dock = DockStyle.Bottom;
         var run = Row(_start, _open);
         run.Dock = DockStyle.Top;
@@ -112,8 +125,15 @@ public class LibraryForm : Form
         bottom.Controls.Add(_progress);
         bottom.Controls.Add(run);
 
+        var pane = new Panel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(4) };
+        pane.Controls.Add(_preview);
+        pane.Controls.Add(_previewNote);
+        _previewNote.Text = "Find videos, then select one, a season or a show.";
+
         // Docking is applied from the last control to the first.
         Controls.Add(_tree);
+        Controls.Add(new Splitter { Dock = DockStyle.Right, Width = 5 });
+        Controls.Add(pane);
         Controls.Add(edit);
         Controls.Add(bottom);
         foreach (var row in rows.Reverse())
@@ -129,7 +149,16 @@ public class LibraryForm : Form
         _tree.AfterCheck += OnChecked;
         _tree.AfterLabelEdit += OnRenamed;
         _tree.BeforeLabelEdit += OnRenaming;
-        _tree.AfterSelect += (s, e) => ShowSkips();
+        _tree.AfterSelect += (s, e) => { ShowSkips(); QueuePreview(); };
+        _previewTimer.Tick += async (s, e) => { _previewTimer.Stop(); await ShowPreview(); };
+        _year.Leave += (s, e) => SaveWords(_year, "year");
+        _subtitle.Leave += (s, e) => SaveWords(_subtitle, "subtitle");
+        _keepRepeats.Click += (s, e) => SaveKeepRepeats();
+        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats })
+            box.CheckedChanged += (s, e) => { EnableOptions(); QueuePreview(); };
+        _style.SelectedIndexChanged += (s, e) => QueuePreview();
+        _size.Changed += (s, e) => QueuePreview();
+        EnableOptions();
         _skipStart.Leave += (s, e) => SaveSkip(_skipStart, "skip-start");
         _skipEnd.Leave += (s, e) => SaveSkip(_skipEnd, "skip-end");
     }
@@ -276,6 +305,9 @@ public class LibraryForm : Form
             var colon = text.IndexOf(": ", StringComparison.Ordinal);
             if (colon >= 0 && e.Node.Text.StartsWith(text.Substring(0, colon + 2)))
                 text = text.Substring(colon + 2);
+            group.PosterYear ??= group.Year?.ToString(CultureInfo.InvariantCulture);
+            if (group.PosterYear != null)
+                _corrections.SetGroup(group.Id, "year", group.PosterYear);
             group.Title = text;
             group.Year = null;
             _corrections.SetGroup(group.Id, "title", text);
@@ -337,6 +369,11 @@ public class LibraryForm : Form
     private void ShowSkips()
     {
         var group = SelectedGroup();
+        _year.Text = group?.PosterYear ?? group?.Year?.ToString(CultureInfo.InvariantCulture) ?? "";
+        _subtitle.Text = group?.Subtitle ?? "";
+        var items = SelectedItems();
+        _keepRepeats.Checked = items.Count > 0 && items.All(x => x.KeepRepeats);
+        _keepRepeats.Enabled = _repeats.Checked && group?.Kind == GroupKind.Show;
         _skipStart.Text = group?.SkipStart?.ToString(CultureInfo.InvariantCulture) ?? "";
         _skipEnd.Text = group?.SkipEnd?.ToString(CultureInfo.InvariantCulture) ?? "";
     }
@@ -362,22 +399,113 @@ public class LibraryForm : Form
         _corrections.SetGroup(group.Id, key, value?.ToString(CultureInfo.InvariantCulture) ?? "0");
     }
 
+    /// <summary>The episodes of the selected node: one, a season or all of a show.</summary>
+    private List<LibraryItem> SelectedItems()
+    {
+        var node = _tree.SelectedNode;
+        if (node == null)
+            return new List<LibraryItem>();
+        return new[] { node }.Concat(Below(node)).Select(x => x.Tag).OfType<LibraryItem>().ToList();
+    }
+
+    private void EnableOptions()
+    {
+        _dark.Enabled = _labels.Enabled = _singles.Enabled = _discs.Enabled = _gallery.Checked;
+        _keepRepeats.Enabled = _repeats.Checked && SelectedGroup()?.Kind == GroupKind.Show;
+    }
+
+    private void SaveWords(TextBox box, string key)
+    {
+        var group = SelectedGroup();
+        if (group == null)
+            return;
+        var text = box.Text.Trim();
+        var current = key == "year" ? group.PosterYear ?? group.Year?.ToString(CultureInfo.InvariantCulture) : group.Subtitle;
+        if ((current ?? "") == text)
+            return;
+        if (key == "year")
+            group.PosterYear = text;
+        else
+            group.Subtitle = text.Length > 0 ? text : null;
+        _corrections.SetGroup(group.Id, key, text);
+        QueuePreview();
+    }
+
+    private void SaveKeepRepeats()
+    {
+        foreach (var item in SelectedItems())
+        {
+            item.KeepRepeats = _keepRepeats.Checked;
+            _corrections.SetItem(item.File.RelativePath, "cuts", item.KeepRepeats ? "no" : "yes");
+        }
+        QueuePreview();
+    }
+
+    private void QueuePreview()
+    {
+        _previewVersion++;
+        _previewTimer.Stop();
+        _previewTimer.Start();
+    }
+
+    /// <summary>The selected picture, drawn from what has been scanned before. Films are not read.</summary>
+    private async Task ShowPreview()
+    {
+        var node = _tree.SelectedNode;
+        var group = SelectedGroup();
+        if (group == null)
+            return;
+
+        var version = ++_previewVersion;
+        LibraryPreview preview;
+        try
+        {
+            var options = Options();
+            var item = node.Tag as LibraryItem;
+            var season = node.Tag == null ? node.Nodes.Cast<TreeNode>().Select(x => x.Tag).OfType<LibraryItem>().FirstOrDefault()?.Season : null;
+            // The tree may change the plan while the picture is drawn elsewhere.
+            var copy = group.Snapshot();
+            var root = _plan.Root;
+            var side = Math.Max(1000, 2 * Math.Max(_preview.Width, _preview.Height)); // small type stays legible when scaled down
+            _previewNote.Text = "Drawing...";
+            preview = await Task.Run(() => new LibraryRunner(new FfmpegWrapper(_ffmpegPath), _cache)
+                .Preview(new LibraryPlan { Root = root }, options, copy, season, item, side));
+        }
+        catch (Exception ex)
+        {
+            preview = new LibraryPreview { Message = ex.Message };
+        }
+        if (version != _previewVersion || IsDisposed)
+        {
+            preview.Picture?.Dispose();
+            return;
+        }
+        var previous = _preview.Image;
+        _preview.Image = preview.Picture;
+        previous?.Dispose();
+        _previewNote.Text = preview.Message ?? "Preview from the scan. Make images writes it at full size.";
+    }
+
     private LibraryOptions Options()
     {
         var options = new LibraryOptions
         {
             Styles = new[] { StyleCatalog.All[_style.SelectedIndex] },
             Outputs = (_strips.Checked ? LibraryOutputs.Strips : 0) | (_seasons.Checked ? LibraryOutputs.Seasons : 0)
-                | (_shows.Checked ? LibraryOutputs.Shows : 0) | (_series.Checked ? LibraryOutputs.Series : 0),
+                | (_shows.Checked ? LibraryOutputs.Shows : 0) | (_series.Checked ? LibraryOutputs.Series : 0)
+                | (_singles.Checked ? LibraryOutputs.Singles : 0) | (_discs.Checked ? LibraryOutputs.Discs : 0),
+            Gallery = _gallery.Checked,
+            Dark = _dark.Checked,
+            Labels = _labels.Checked,
+            RemoveRepeats = _repeats.Checked,
             ProportionalWidth = _proportional.Checked,
             RemoveBlackBars = _crop.Checked,
             SkipCredits = _skipCredits.Checked,
             Jobs = (int)_jobs.Value,
             OutputFolder = _output.Text.Trim().Trim('"'),
         };
-        if (_size.SelectedIndex > 0)
+        if (_size.Value is { } size)
         {
-            var size = OutputSize.Parse((string)_size.SelectedItem);
             options.Width = size.Width;
             options.Height = size.Height;
             options.Dpi = size.Dpi;
@@ -425,6 +553,7 @@ public class LibraryForm : Form
             if (IsDisposed)
                 return;
             AppendLog(summary.ToString());
+            QueuePreview();
             _madeFolder = options.OutputFolder;
             _open.Enabled = Directory.Exists(_madeFolder);
         }
@@ -479,6 +608,8 @@ public class LibraryForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _cancellation?.Cancel();
+        _previewTimer.Dispose();
+        _preview.Image?.Dispose();
         base.OnFormClosed(e);
     }
 }

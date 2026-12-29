@@ -59,6 +59,8 @@ public class LibraryItem
     internal int? Part { get; set; }
     internal string Edition { get; set; }
 
+    internal LibraryItem Copy() => (LibraryItem)MemberwiseClone();
+
     public string EpisodeLabel
     {
         get
@@ -103,6 +105,18 @@ public class LibraryGroup
     public double? SkipEnd { get; set; }
 
     public string DisplayName => Year == null ? Title : $"{Title} ({Year})";
+
+    /// <summary>A copy that is not changed by later moves and renames.</summary>
+    public LibraryGroup Snapshot()
+    {
+        var copy = new LibraryGroup
+        {
+            Id = Id, Kind = Kind, Title = Title, Year = Year, PosterYear = PosterYear, Subtitle = Subtitle,
+            Include = Include, SkipStart = SkipStart, SkipEnd = SkipEnd,
+        };
+        copy.Items.AddRange(Items.Select(x => x.Copy()));
+        return copy;
+    }
 
     public IEnumerable<LibraryItem> Included => Include ? Items.Where(x => x.Include) : Enumerable.Empty<LibraryItem>();
 }
