@@ -120,6 +120,8 @@ public class LibraryPreview
     /// <summary>Null when there is nothing to show; Message then says why.</summary>
     public Bitmap Picture { get; set; }
     public string Message { get; set; }
+    /// <summary>What is left out of the selected episode, when repeats are removed.</summary>
+    public string Cuts { get; set; }
 }
 
 public class LibrarySummary
@@ -329,17 +331,21 @@ public class LibraryRunner
                 for (int i = 0; i < list.Count; i++)
                 {
                     // An episode switched off still helps to find the parts in the others.
-                    if (list[i].Item.KeepRepeats || found[i].Count == 0)
-                        continue;
-                    list[i].Cuts = found[i];
-                    log?.Invoke($"Repeated parts left out of {list[i].Item.File.RelativePath}: "
-                        + string.Join(", ", found[i].Select(c => $"{Clock(c.Start)}-{Clock(c.End)}")));
+                    if (!list[i].Item.KeepRepeats && found[i].Count > 0)
+                        list[i].Cuts = found[i];
+                    var name = list[i].Item.File.RelativePath;
+                    log?.Invoke(list[i].Item.KeepRepeats ? $"Cuts in {name}: kept, as asked."
+                        : $"Cuts in {name}: {Describe(found[i])}.");
                 }
             }
         }
     }
 
     private static string Clock(double seconds) => $"{(int)seconds / 60}:{(int)seconds % 60:00}";
+
+    /// <summary>The times left out of one film, for the log and the window.</summary>
+    private static string Describe(IReadOnlyList<Cut> cuts) =>
+        cuts == null || cuts.Count == 0 ? "none" : string.Join(", ", cuts.Select(c => $"{Clock(c.Start)}-{Clock(c.End)}"));
 
     /// <summary>Every image of a plan, in the order they are made. Nothing is read or written here.</summary>
     public static IReadOnlyList<LibraryPicture> Pictures(
@@ -689,6 +695,8 @@ public class LibraryRunner
 
         return new LibraryPreview
         {
+            Cuts = item == null || !options.RemoveRepeats || group.Kind != GroupKind.Show ? null
+                : item.KeepRepeats ? "kept" : Describe(results[item].Cuts),
             Picture = chosen.Draw(result => Film(result, provider.TryGetCached(result.Item.File.FullPath, Settings(options))
                 ?? throw new IOException("Not scanned yet."))),
         };

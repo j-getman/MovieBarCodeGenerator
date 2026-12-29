@@ -30,6 +30,9 @@ namespace MovieBarCodeGenerator.Tests;
 /// <summary>Made up films: every content number is its own picture, so shared numbers are shared scenes.</summary>
 internal static class Made
 {
+    /// <summary>Content numbers below zero are lettering on black; at or below this, a dim tint.</summary>
+    public const int Dim = -1000000;
+
     public static MovieAnalysis Film(IReadOnlyList<int> seconds)
     {
         var analysis = new MovieAnalysis
@@ -49,6 +52,19 @@ internal static class Made
             for (int y = 0; y < 18; y++)
                 for (int x = 0; x < 32; x++)
                     Array.Copy(blocks, (y * 4 / 18 * 4 + x * 4 / 32) * 3, thumbnail, (y * 32 + x) * 3, 3);
+            if (seconds[s] <= Dim)
+            {
+                for (int i = 0; i < thumbnail.Length; i += 3)
+                    (thumbnail[i], thumbnail[i + 1], thumbnail[i + 2]) = ((byte)(34 + blocks[i % 7] % 8), (byte)10, (byte)10);
+            }
+            else if (seconds[s] < 0)
+            {
+                // Lettering: black, with a few lit points that differ from second to second.
+                Array.Clear(thumbnail, 0, thumbnail.Length);
+                for (int i = 0; i < 12; i++)
+                    for (int c = 0; c < 3; c++)
+                        thumbnail[random.Next(32 * 18) * 3 + c] = 90;
+            }
             analysis.Samples.Add(new AnalysisSample
             {
                 Time = s,
@@ -132,6 +148,51 @@ public class RepeatTests
     {
         var cuts = Find(Episode(1, 600), Episode(1, 600));
         Assert.IsTrue(cuts.All(x => x.Count == 0));
+    }
+
+    /// <summary>
+    /// Logo, opening with a changing card in it, story, repeated ending animation, then lettering:
+    /// the first episode has no opening and an ending of its own, the last a scene after the credits.
+    /// </summary>
+    [Test]
+    public void A_season_with_lettering_after_the_ending_and_cards_inside_the_opening()
+    {
+        List<int> Story(int n) => Made.Run(100000 * n, 700).ToList();
+        List<int> Lettering(int n) => Made.Run(1, 90).Select(x => -(1000 * n + x)).ToList();
+        var logo = Made.Run(1, 11).Select(x => -x).ToList();
+        List<int> Opening(int n) => Made.Run(1000, 24).Concat(Made.Run(7000 + 100 * n, 6)).Concat(Made.Run(1030, 60)).ToList();
+
+        var season = new List<List<int>>
+        {
+            logo.Concat(Story(1)).Concat(Made.Run(1, 90).Select(x => Made.Dim - x)).Concat(Lettering(1)).ToList(),
+            logo.Concat(Opening(2)).Concat(Story(2)).Concat(Made.Run(Credits, 93)).Concat(Lettering(2)).ToList(),
+            Story(3).Take(80).Concat(Opening(3)).Concat(Story(3).Skip(80)).Concat(Made.Run(Credits, 93)).Concat(Lettering(3)).ToList(),
+            logo.Concat(Opening(4)).Concat(Story(4)).Concat(Made.Run(Credits, 93)).Concat(Lettering(4)).Concat(Made.Run(900000, 20)).ToList(),
+        };
+        var cuts = Find(season.ToArray());
+        string Times(int n) => string.Join(", ", cuts[n].Select(c => $"{c.Start}-{c.End}"));
+
+        Assert.AreEqual("711-891", Times(0));
+        Assert.AreEqual("0-101, 801-984", Times(1));
+        Assert.AreEqual(2, cuts[2].Count, Times(2));
+        Has(cuts[2], 80, 90);
+        Has(cuts[2], 790, 183);
+        Assert.AreEqual("0-101, 801-984", Times(3), "the scene after the credits stays");
+    }
+
+    [Test]
+    public void A_dark_scene_in_the_story_and_a_cold_open_stay()
+    {
+        var night = Made.Run(1, 60).Select(x => Made.Dim - x).ToList();
+        var first = Episode(1, 700, (30, Opening, 90));
+        first.AddRange(night);
+        first.AddRange(Made.Run(800000, 200));
+        var second = Episode(2, 900, (30, Opening, 90));
+        var cuts = Find(first, second);
+
+        Assert.AreEqual(1, cuts[0].Count);
+        Has(cuts[0], 30, 90);
+        Has(cuts[1], 30, 90);
     }
 
     [Test]

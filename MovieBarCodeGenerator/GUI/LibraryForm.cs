@@ -492,7 +492,8 @@ public class LibraryForm : Form
         var previous = _preview.Image;
         _preview.Image = preview.Picture;
         previous?.Dispose();
-        _previewNote.Text = preview.Message ?? "Preview from the scan. Make images writes it at full size.";
+        _previewNote.Text = preview.Cuts != null ? "Cuts: " + preview.Cuts
+            : preview.Message ?? "Preview from the scan. Make images writes it at full size.";
     }
 
     /// <summary>The presets saved in Explore.</summary>
