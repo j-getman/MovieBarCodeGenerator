@@ -1,5 +1,6 @@
 Unreleased
 ------------------------
+- [added] Library mode for whole folders of TV shows and films (--library, --plan, "Library..." window).
 - [added] "Explore" window: analyse a film once, then preview styles and sizes, with the time and frame under the mouse.
 - [added] Styles drawn from the cached analysis: columns, smooth, palette, rings, spiral, strata, ridgeline, slit scan, shots (--style).
 - [added] Season poster and two film comparison (--poster, --compare, --heading).
