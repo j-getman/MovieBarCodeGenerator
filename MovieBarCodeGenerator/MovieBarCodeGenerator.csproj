@@ -65,6 +65,9 @@
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
     <Compile Include="Core\Rendering\DiscRenderer.cs" />
+    <Compile Include="Core\Rendering\GalleryFonts.cs" />
+    <Compile Include="Core\Rendering\PosterPalette.cs" />
+    <Compile Include="Core\Rendering\GalleryComposer.cs" />
     <Compile Include="GUI\LibraryForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -135,6 +138,24 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="icon.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Fonts\Anton-Regular.ttf">
+      <LogicalName>MovieBarCodeGenerator.Fonts.Anton-Regular.ttf</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Fonts\Montserrat-ExtraBold.ttf">
+      <LogicalName>MovieBarCodeGenerator.Fonts.Montserrat-ExtraBold.ttf</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Fonts\Montserrat-SemiBold.ttf">
+      <LogicalName>MovieBarCodeGenerator.Fonts.Montserrat-SemiBold.ttf</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Fonts\OFL-Anton.txt">
+      <LogicalName>MovieBarCodeGenerator.Fonts.OFL-Anton.txt</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Fonts\OFL-Montserrat.txt">
+      <LogicalName>MovieBarCodeGenerator.Fonts.OFL-Montserrat.txt</LogicalName>
+    </EmbeddedResource>
+    <None Include="Fonts\README.txt" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="ILRepack.Lib.MSBuild.Task">
