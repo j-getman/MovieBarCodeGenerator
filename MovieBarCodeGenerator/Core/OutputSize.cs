@@ -55,7 +55,44 @@ public class OutputSize
         ("12x18in", "18x12in"),
         ("18x24in", "24x18in"),
         ("24x36in", "36x24in"),
+        // Portrait sheets for gallery posters.
+        ("4x5", "2400x3000"),
+        ("2x3", "2400x3600"),
+        ("a4-portrait", "210x297mm"),
+        ("a3-portrait", "297x420mm"),
+        ("a2-portrait", "420x594mm"),
+        ("a1-portrait", "594x841mm"),
     };
+
+    public const int MinCustomSide = 16;
+    /// <summary>About 480 MB of picture in memory.</summary>
+    public const long MaxCustomPixels = 120_000_000;
+
+    /// <summary>A width and height typed by the user.</summary>
+    public static OutputSize Custom(string width, string height)
+    {
+        int Side(string text, string name)
+        {
+            if (!int.TryParse((text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+                || value < MinCustomSide || value > MaxSide)
+            {
+                throw new ParameterValidationException($"The {name} must be a whole number of pixels from {MinCustomSide} to {MaxSide}.");
+            }
+            return value;
+        }
+
+        var result = new OutputSize(Side(width, "width"), Side(height, "height"));
+        if ((long)result.Width * result.Height > MaxCustomPixels)
+        {
+            throw new ParameterValidationException(
+                $"{result.Width} x {result.Height} is {(long)result.Width * result.Height / 1_000_000} megapixels; the most is {MaxCustomPixels / 1_000_000}.");
+        }
+        return result;
+    }
+
+    /// <summary>The other side that keeps a shape; "ratio" is width over height.</summary>
+    public static int Paired(int side, double ratio, bool sideIsWidth) =>
+        (int)Math.Max(1, Math.Round(sideIsWidth ? side / ratio : side * ratio));
 
     public static IEnumerable<string> PresetNames => Presets.Select(x => x.Name);
 

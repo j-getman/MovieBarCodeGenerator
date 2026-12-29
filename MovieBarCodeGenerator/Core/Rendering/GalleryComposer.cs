@@ -50,7 +50,7 @@ public class GalleryText
     public string Count { get; set; }
     public string Aspect { get; set; }
 
-    public string Footer => string.Join("  /  ", new[] { Year, Count, Aspect }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    public string FooterWith(string aspect) => string.Join("  /  ", new[] { Year, Count, aspect }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
     public static string AspectOf(MovieAnalysis analysis)
     {
@@ -79,8 +79,7 @@ public static class GalleryComposer
 
     /// <summary>One strip per film, one under the other.</summary>
     public static Bitmap Strips(
-        IReadOnlyList<SheetRow> rows, IAnalysisRenderer style, int barWidth, GalleryText text, IReadOnlyList<Color> swatches,
-        GalleryLook look, CancellationToken cancellationToken = default)
+        IReadOnlyList<SheetRow> rows, IAnalysisRenderer style, int barWidth, GalleryText text, GalleryLook look, CancellationToken cancellationToken = default)
     {
         if (rows.Count == 0)
             throw new ArgumentException("No film.");
@@ -89,7 +88,8 @@ public static class GalleryComposer
         var bitmap = New(look, out var graphics);
         using (graphics)
         {
-            var area = Frame(graphics, look, unit, text, swatches);
+            var area = Area(look, unit);
+            var facts = new Facts();
             var pitch = area.Height / (double)rows.Count;
             var gap = Math.Max(1, Math.Min(22 * unit, pitch * 0.12));
             pitch = (area.Height + gap) / rows.Count;
@@ -104,17 +104,18 @@ public static class GalleryComposer
                 var top = (int)Math.Round(area.Top + i * pitch);
                 var bottom = (int)Math.Round(area.Top + i * pitch + height);
                 var strip = new Rectangle(area.Left, top, area.Width, bottom - top);
-                Draw(graphics, rows[i], style, strip, barWidth, look);
+                Draw(graphics, rows[i], style, strip, barWidth, look, facts);
                 if (label > 0)
                     Write(graphics, rows[i].Title, GalleryFonts.Medium, label * 0.8f, look.Grey, area.Left, bottom + label * 1.05f, area.Width);
             }
+            Frame(graphics, look, unit, text, facts);
         }
         return bitmap;
     }
 
     /// <summary>A grid of discs, numbered underneath.</summary>
     public static Bitmap Discs(
-        IReadOnlyList<SheetRow> rows, GalleryText text, IReadOnlyList<Color> swatches, GalleryLook look,
+        IReadOnlyList<SheetRow> rows, GalleryText text, GalleryLook look,
         CancellationToken cancellationToken = default)
     {
         if (rows.Count == 0)
@@ -124,7 +125,8 @@ public static class GalleryComposer
         var bitmap = New(look, out var graphics);
         using (graphics)
         {
-            var area = Frame(graphics, look, unit, text, swatches);
+            var area = Area(look, unit);
+            var facts = new Facts();
             var gap = 50 * unit;
             var label = 90 * unit;
 
@@ -156,10 +158,11 @@ public static class GalleryComposer
                 var x = columns == 1 ? area.Left + (area.Width - side) / 2 : area.Left + i % columns * (side + across);
                 var y = startY + i / columns * (side + label + down);
                 var square = new Rectangle((int)x, (int)y, (int)side, (int)side);
-                Draw(graphics, rows[i], style, Grow(square), 1, look);
+                Draw(graphics, rows[i], style, Grow(square), 1, look, facts);
                 Write(graphics, rows[i].Title, GalleryFonts.Bold, 36 * unit, look.Ink,
                     (float)x, (float)(y + side + label * 0.7), (float)side, StringAlignment.Center);
             }
+            Frame(graphics, look, unit, text, facts);
         }
         return bitmap;
     }
@@ -181,7 +184,7 @@ public static class GalleryComposer
             var spare = Math.Max(0, height - (200 * unit + side + textBlock));
             var top = 200 * unit + spare / 2;
             var square = new Rectangle((int)((width - side) / 2), (int)top, (int)side, (int)side);
-            Draw(graphics, new SheetRow { Load = () => film }, new DiscRenderer(), Grow(square), 1, look);
+            Draw(graphics, new SheetRow { Load = () => film }, new DiscRenderer(), Grow(square), 1, look, new Facts());
 
             var baseline = top + side + 400 * unit;
             var upper = (name ?? "").ToUpperInvariant();
@@ -223,8 +226,24 @@ public static class GalleryComposer
         return bitmap;
     }
 
-    /// <summary>Title, season, swatches and footer; returns the room left for the pictures.</summary>
-    private static Rectangle Frame(Graphics graphics, GalleryLook look, float unit, GalleryText text, IReadOnlyList<Color> swatches)
+    /// <summary>What the footer takes from the films themselves, gathered while they are drawn.</summary>
+    private class Facts
+    {
+        public PosterPalette Palette { get; } = new();
+        public List<string> Aspects { get; } = new();
+    }
+
+    /// <summary>The room between title and footer.</summary>
+    private static Rectangle Area(GalleryLook look, float unit)
+    {
+        var margin = Margin * unit;
+        var top = (int)Math.Round(260 * unit);
+        return new Rectangle((int)Math.Round(margin), top,
+            (int)Math.Round(look.Width - 2 * margin), (int)Math.Round(look.Height - 240 * unit) - top);
+    }
+
+    /// <summary>Title, season, swatches and footer.</summary>
+    private static void Frame(Graphics graphics, GalleryLook look, float unit, GalleryText text, Facts facts)
     {
         float width = look.Width, height = look.Height, margin = Margin * unit;
         var side = (text.Side ?? "").ToUpperInvariant();
@@ -239,13 +258,15 @@ public static class GalleryComposer
         Write(graphics, (text.Title ?? "").ToUpperInvariant(), GalleryFonts.Bold, 50 * unit, look.Ink, margin, 190 * unit, room, StringAlignment.Near, 3 * unit);
 
         var x = margin;
-        foreach (var colour in swatches ?? new Color[0])
+        foreach (var colour in facts.Palette.Pick(6))
         {
             using var brush = new SolidBrush(colour);
             graphics.FillRectangle(brush, x, height - 180 * unit, 46 * unit, 45 * unit);
             x += 46 * unit;
         }
-        var footer = text.Footer.ToUpperInvariant();
+        // The shape most of the films have.
+        var aspect = text.Aspect ?? facts.Aspects.GroupBy(a => a).OrderByDescending(a => a.Count()).FirstOrDefault()?.Key;
+        var footer = text.FooterWith(aspect).ToUpperInvariant();
         if (footer.Length > 0)
         {
             var space = width - margin - x - 40 * unit;
@@ -253,13 +274,10 @@ public static class GalleryComposer
             var footerWidth = Measure(graphics, footer, GalleryFonts.Bold, size, 2 * unit);
             Text(graphics, footer, GalleryFonts.Bold, size, look.Ink, width - margin - footerWidth, height - 140 * unit, 2 * unit);
         }
-
-        var top = (int)Math.Round(260 * unit);
-        return new Rectangle((int)Math.Round(margin), top,
-            (int)Math.Round(width - 2 * margin), (int)Math.Round(height - 240 * unit) - top);
     }
 
-    private static void Draw(Graphics graphics, SheetRow row, IAnalysisRenderer style, Rectangle area, int barWidth, GalleryLook look)
+    private static void Draw(
+        Graphics graphics, SheetRow row, IAnalysisRenderer style, Rectangle area, int barWidth, GalleryLook look, Facts facts)
     {
         var film = row.Load?.Invoke();
         if (film == null)
@@ -268,6 +286,9 @@ public static class GalleryComposer
             graphics.FillRectangle(missing, area);
             return;
         }
+        facts.Palette.Add(film.Analysis, film.Range);
+        if (GalleryText.AspectOf(film.Analysis) is { } shape)
+            facts.Aspects.Add(shape);
         var settings = new RenderSettings
         {
             Width = area.Width,

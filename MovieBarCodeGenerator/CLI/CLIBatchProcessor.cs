@@ -25,6 +25,7 @@ using PhotoSauce.MagicScaler;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -145,6 +146,28 @@ This parameter can be set multiple times.",
             "Title written at the top of a --poster.",
             x => arguments.Heading = x);
 
+        options.Add("layout=",
+            "'classic' (default) or 'gallery': a print-like poster on white. With --poster, strips of all the inputs "
+            + "(a grid with --style=disc); with --library, season, show and series posters and one disc per film; "
+            + "otherwise one disc per input. Default size: 2400x3000.",
+            x => arguments.RawLayout = x);
+
+        options.Add("background=",
+            "With --layout=gallery: white (default) or black.",
+            x => arguments.RawBackground = x);
+
+        options.Add("labels",
+            "With --layout=gallery: write each film's name under its strip.",
+            x => arguments.Labels = x != null);
+
+        options.Add("subtitle=",
+            "With --layout=gallery: the small line, top right on a --poster (e.g. 'Season 1') or under the name on a single disc.",
+            x => arguments.Subtitle = x);
+
+        options.Add("year=",
+            "With --layout=gallery: the year to print. Left out if not given.",
+            x => arguments.Year = x);
+
         options.Add("library=",
             "Make images for a whole folder of TV shows and films (Plex or Jellyfin style). "
             + "Uses --style, --size, --crop, --skip-credits, --trim-start/--trim-end (credits of every episode), --out (a folder). "
@@ -222,6 +245,16 @@ This parameter can be set multiple times.",
             return;
         }
 
+        try
+        {
+            ApplyLayout(arguments);
+        }
+        catch (ParameterValidationException ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}\n");
+            return;
+        }
+
         if (arguments.Library != null)
         {
             try
@@ -244,7 +277,21 @@ This parameter can be set multiple times.",
         var fileSystemService = new FileSystemService();
         var expandedInputFileList = CLIUtils.GetExpandedAndValidatedFilePaths(fileSystemService, allRawInputs, arguments.Recursive).ToList();
 
-        if (expandedInputFileList.Any() && (arguments.Poster || arguments.Compare))
+        if (expandedInputFileList.Any() && arguments.Gallery && !arguments.Poster && !arguments.Compare)
+        {
+            foreach (var file in expandedInputFileList)
+            {
+                try
+                {
+                    await Task.Run(() => CreateSingle(arguments, file));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error processing file '{file}': {ex.Message}\nSkipping file...");
+                }
+            }
+        }
+        else if (expandedInputFileList.Any() && (arguments.Poster || arguments.Compare))
         {
             try
             {
@@ -305,6 +352,84 @@ This parameter can be set multiple times.",
         }
         arguments.RawHeight ??= size.Height.ToString();
     }
+
+    private static void ApplyLayout(RawArguments arguments)
+    {
+        switch ((arguments.RawLayout ?? "classic").ToLowerInvariant())
+        {
+            case "classic": break;
+            case "gallery": arguments.Gallery = true; break;
+            default: throw new ParameterValidationException("--layout is 'classic' or 'gallery'.");
+        }
+        switch ((arguments.RawBackground ?? "white").ToLowerInvariant())
+        {
+            case "white": break;
+            case "black": arguments.Dark = true; break;
+            default: throw new ParameterValidationException("--background is 'white' or 'black'.");
+        }
+    }
+
+    private static GalleryLook LookFrom(RawArguments arguments)
+    {
+        int Side(string value, int fallback) =>
+            value == null ? fallback : int.TryParse(value, out var result) && result > 0 ? result
+            : throw new ParameterValidationException("Invalid output size.");
+
+        var width = Side(arguments.WidthSpecified || arguments.RawSize != null ? arguments.RawWidth : null, 0);
+        var height = Side(arguments.RawHeight, 0);
+        // One side given: keep the 4:5 shape.
+        if (width == 0)
+            width = height == 0 ? 2400 : OutputSize.Paired(height, 0.8, sideIsWidth: false);
+        if (height == 0)
+            height = OutputSize.Paired(width, 0.8, sideIsWidth: true);
+        OutputSize.Custom(width.ToString(), height.ToString());
+        return new GalleryLook { Width = width, Height = height, Dark = arguments.Dark, Labels = arguments.Labels };
+    }
+
+    private PosterFilm ReadFilm(RawArguments arguments, string input)
+    {
+        Console.WriteLine($"Processing file '{input}':");
+        var parameters = new BarCodeParameters
+        {
+            InputPath = input.Trim('"'),
+            RemoveBlackBars = arguments.RemoveBlackBars,
+            KeyframesOnly = arguments.Fast,
+        };
+        var range = GetRange(arguments, parameters);
+        return new PosterFilm
+        {
+            Title = Path.GetFileNameWithoutExtension(StyleOutputPath.Get(null, parameters.InputPath, "")),
+            Analysis = Analyse(arguments, parameters),
+            Range = range,
+        };
+    }
+
+    /// <summary>The gallery layout of one film: a large disc, or strips in the style asked for.</summary>
+    private void CreateSingle(RawArguments arguments, string input)
+    {
+        var outputPath = StyleOutputPath.Get(arguments.RawOutput, input.Trim('"'), "_poster");
+        if (File.Exists(outputPath) && !arguments.Overwrite)
+        {
+            Console.WriteLine($"WARNING: skipped output file '{outputPath}' because it already exists.");
+            return;
+        }
+
+        var look = LookFrom(arguments);
+        var style = arguments.Styles.FirstOrDefault();
+        var film = ReadFilm(arguments, input);
+        var name = arguments.Heading ?? film.Title;
+        using var bitmap = style == null || style is DiscRenderer
+            ? GalleryComposer.Single(film, name, arguments.Year, arguments.Subtitle, look)
+            : GalleryComposer.Strips(
+                new[] { new SheetRow { Title = film.Title, Load = () => film } }, style, LookBarWidth(arguments),
+                new GalleryText { Title = name, Side = arguments.Subtitle, Year = arguments.Year }, look);
+        Save(bitmap, outputPath, arguments.Dpi);
+        Console.WriteLine($"File '{outputPath}' saved successfully!");
+    }
+
+    private static int LookBarWidth(RawArguments arguments) =>
+        int.TryParse(arguments.RawBarWidth, out var result) && result > 0 ? result
+        : throw new ParameterValidationException("Invalid bar width.");
 
     private static void Save(Bitmap bitmap, string path, int? dpi)
     {
@@ -652,11 +777,35 @@ This parameter can be set multiple times.",
             }
         }
 
-        using var bitmap = arguments.Compare
+        using var bitmap = arguments.Gallery
+            ? GalleryPoster(arguments, films, style)
+            : arguments.Compare
             ? PosterComposer.Compare(films[0], films[1], style, width, height, barWidth)
             : PosterComposer.Poster(films, style, width, height, barWidth, arguments.Heading);
         Save(bitmap, outputPath, arguments.Dpi);
         Console.WriteLine($"File '{outputPath}' saved successfully!");
+    }
+
+    private static Bitmap GalleryPoster(RawArguments arguments, List<PosterFilm> films, IAnalysisRenderer style)
+    {
+        var episodes = films.All(x => Regex.IsMatch(x.Title, @"(?i)\bs\d{1,2}[ ._-]?e\d{1,3}"));
+        var text = new GalleryText
+        {
+            Title = arguments.Heading,
+            Side = arguments.Subtitle,
+            Year = arguments.Year,
+            Count = films.Count == 1 ? null : $"{films.Count} {(episodes ? "EPISODES" : "FILMS")}",
+        };
+        var rows = films.Select((film, i) => new SheetRow
+        {
+            Title = style is DiscRenderer ? (i + 1).ToString("00") : film.Title,
+            Load = () => film,
+        }).ToList();
+        var look = LookFrom(arguments);
+        look.Labels |= arguments.Compare;
+        return style is DiscRenderer
+            ? GalleryComposer.Discs(rows, text, look)
+            : GalleryComposer.Strips(rows, style, LookBarWidth(arguments), text, look);
     }
 
     private void GenerateStyles(RawArguments arguments, BarCodeParameters parameters)
@@ -741,6 +890,13 @@ class RawArguments
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
+    public string RawLayout { get; set; }
+    public string RawBackground { get; set; }
+    public bool Gallery { get; set; }
+    public bool Dark { get; set; }
+    public bool Labels { get; set; }
+    public string Subtitle { get; set; }
+    public string Year { get; set; }
     public string Library { get; set; }
     public bool PlanOnly { get; set; }
     public string RawMake { get; set; }
