@@ -49,7 +49,7 @@ public partial class MainForm : Form
 
         var executingAssembly = Assembly.GetExecutingAssembly();
         Icon = Icon.ExtractAssociatedIcon(executingAssembly.Location);
-        Text += $" - {executingAssembly.GetName().Version}";
+        Text = $"Movie BarCode Generator {Utils.VersionName}";
 
         _barGenerators = new List<BarGeneratorViewModel>
             {

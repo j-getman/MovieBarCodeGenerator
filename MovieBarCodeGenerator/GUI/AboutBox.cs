@@ -12,7 +12,7 @@ partial class AboutBox : Form
 
         var assemblyInfo = Assembly.GetExecutingAssembly().GetName();
 
-        titleLabel.Text = $"Movie Barcode Generator {assemblyInfo.Version}";
+        titleLabel.Text = $"Movie Barcode Generator {MovieBarCodeGenerator.Core.Utils.VersionName}";
 
         textLabel.Text =
             $@"This program is open source, and released under the GPL license.
