@@ -32,6 +32,7 @@ public static class StyleCatalog
         new StrataRenderer(),
         new ShotsRenderer(),
         new SlitScanRenderer(),
+        new DiscRenderer(),
     };
 
     /// <param name="names">Comma separated style names, or "all".</param>

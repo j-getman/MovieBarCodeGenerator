@@ -45,4 +45,6 @@ public class RenderSettings
     public double Start { get; set; }
     /// <summary>Last second of the film to draw; null for the whole film.</summary>
     public double? End { get; set; }
+    /// <summary>What shows around round pictures that have no dark ground of their own.</summary>
+    public System.Drawing.Color Background { get; set; } = System.Drawing.Color.White;
 }

@@ -60,7 +60,7 @@ public static class PosterComposer
         if (films.Count == 0)
             throw new ArgumentException("No film.");
 
-        var columns = style is PolarRenderer ? (int)Math.Ceiling(Math.Sqrt(films.Count)) : 1;
+        var columns = IsRound(style) ? (int)Math.Ceiling(Math.Sqrt(films.Count)) : 1;
         var rows = (films.Count + columns - 1) / columns;
         var margin = Math.Max(2, Math.Min(width, height) / 40);
         var headingHeight = string.IsNullOrEmpty(heading) ? 0 : Math.Max(12, height / 14);
@@ -126,7 +126,7 @@ public static class PosterComposer
         if (all.Count == 0)
             throw new ArgumentException("No film.");
 
-        var round = style is PolarRenderer;
+        var round = IsRound(style);
         // Round pictures sit side by side: at least four to a line when a section has that many.
         var largest = sections.Max(x => x.Rows.Count);
         var perLine = round ? Math.Min(largest, Math.Max(4, (int)Math.Ceiling(Math.Sqrt(largest)))) : 1;
@@ -233,6 +233,8 @@ public static class PosterComposer
         return result;
     }
 
+    private static bool IsRound(IAnalysisRenderer style) => style is PolarRenderer || style is DiscRenderer;
+
     private static void CheckRoom(int width, int height)
     {
         if (width < 8 || height < 8)
@@ -258,6 +260,7 @@ public static class PosterComposer
             BarWidth = barWidth,
             Start = film.Range?.Start ?? 0,
             End = film.Range?.End,
+            Background = Paper,
         };
         using var picture = style.Render(film.Analysis, settings).ToBitmap();
         graphics.DrawImage(picture, area);
