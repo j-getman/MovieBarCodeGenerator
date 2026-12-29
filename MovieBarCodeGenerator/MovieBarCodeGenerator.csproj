@@ -64,6 +64,7 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="Core\Analysis\RepeatFinder.cs" />
     <Compile Include="Core\Rendering\DiscRenderer.cs" />
     <Compile Include="Core\Rendering\GalleryFonts.cs" />
     <Compile Include="Core\Rendering\PosterPalette.cs" />
