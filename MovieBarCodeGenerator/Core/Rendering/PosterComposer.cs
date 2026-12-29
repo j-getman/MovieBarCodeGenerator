@@ -21,6 +21,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Threading;
 
 namespace MovieBarCodeGenerator.Core.Rendering;
 
@@ -30,6 +31,21 @@ public class PosterFilm
     public MovieAnalysis Analysis { get; set; }
     /// <summary>Null for the whole film.</summary>
     public FilmRange Range { get; set; }
+}
+
+public class SheetRow
+{
+    public string Title { get; set; }
+    /// <summary>Length of what is drawn, for strips proportional to it.</summary>
+    public double Seconds { get; set; }
+    /// <summary>Called when the row is drawn, so that only one analysis is in memory; null for a film that could not be read.</summary>
+    public Func<PosterFilm> Load { get; set; }
+}
+
+public class SheetSection
+{
+    public string Heading { get; set; }
+    public List<SheetRow> Rows { get; } = new();
 }
 
 /// <summary>Several films on one image: a season poster, or two films face to face.</summary>
@@ -85,6 +101,130 @@ public static class PosterComposer
         DrawText(graphics, first.Title, new Rectangle(0, half, width, lineHeight), StringAlignment.Center);
         DrawText(graphics, second.Title, new Rectangle(0, half + lineHeight, width, lineHeight), StringAlignment.Center);
         return bitmap;
+    }
+
+    private const int TallestAutomatic = 12000;
+
+    private class Line
+    {
+        public string Heading;
+        public List<SheetRow> Rows;
+        /// <summary>A heading takes less room than a row of pictures.</summary>
+        public double Units => Heading == null ? 1 : 0.4;
+    }
+
+    /// <summary>
+    /// Many films in titled sections (the seasons of a show), in as many columns as needed to stay readable.
+    /// </summary>
+    /// <param name="height">Null to give every row its usual height.</param>
+    /// <param name="proportional">Strips as long as their film; otherwise all the same width.</param>
+    public static Bitmap Sheet(
+        IReadOnlyList<SheetSection> sections, IAnalysisRenderer style, int width, int? height, int barWidth,
+        string heading, bool proportional, CancellationToken cancellationToken = default)
+    {
+        var all = sections.SelectMany(x => x.Rows).ToList();
+        if (all.Count == 0)
+            throw new ArgumentException("No film.");
+
+        var round = style is PolarRenderer;
+        var perLine = round ? (int)Math.Ceiling(Math.Sqrt(sections.Max(x => x.Rows.Count))) : 1;
+        var lines = new List<Line>();
+        foreach (var section in sections)
+        {
+            if (!string.IsNullOrEmpty(section.Heading))
+                lines.Add(new Line { Heading = section.Heading });
+            for (int i = 0; i < section.Rows.Count; i += perLine)
+                lines.Add(new Line { Rows = section.Rows.Skip(i).Take(perLine).ToList() });
+        }
+
+        var margin = Math.Max(4, width / 160);
+        var headingHeight = string.IsNullOrEmpty(heading) ? 0 : Math.Max(24, width / 36);
+        var usualPitch = round ? Math.Max(64, (width - margin) / perLine - margin + 24) : Math.Max(72, width / 16);
+
+        // Flow the lines into columns, keeping a heading with the row after it.
+        List<List<Line>> columns = null;
+        double tallest = 0;
+        for (int count = 1; count <= lines.Count; count++)
+        {
+            columns = Flow(lines, count);
+            tallest = columns.Max(x => x.Sum(line => line.Units));
+            var pitch = height == null ? usualPitch : (height.Value - headingHeight - margin) / tallest;
+            if (height == null ? tallest * pitch + headingHeight + margin <= TallestAutomatic : pitch >= 40)
+                break;
+        }
+
+        var columnWidth = (width - margin) / columns.Count - margin;
+        var rowPitch = height == null ? usualPitch : (int)((height.Value - headingHeight - margin) / tallest);
+        var titleHeight = Math.Max(10, Math.Min(28, rowPitch / 5));
+        var pictureHeight = rowPitch - titleHeight - Math.Min(margin, rowPitch / 8);
+        var cellWidth = (columnWidth - margin * (perLine - 1)) / perLine;
+        CheckRoom(Math.Min(cellWidth, columnWidth - 40), pictureHeight);
+
+        var longest = Math.Max(1e-9, all.Max(x => x.Seconds));
+        var bitmap = new Bitmap(width, height ?? (int)Math.Ceiling(headingHeight + margin + tallest * rowPitch));
+        using var graphics = CreateGraphics(bitmap);
+        if (headingHeight > 0)
+            DrawText(graphics, heading, new Rectangle(margin, margin / 2, width - 2 * margin, headingHeight), StringAlignment.Center);
+
+        for (int c = 0; c < columns.Count; c++)
+        {
+            var left = margin + c * (columnWidth + margin);
+            double top = headingHeight + margin;
+            foreach (var line in columns[c])
+            {
+                if (line.Heading != null)
+                {
+                    DrawText(graphics, line.Heading, new Rectangle(left, (int)top, columnWidth, (int)(rowPitch * line.Units)), StringAlignment.Near);
+                }
+                else
+                {
+                    for (int i = 0; i < line.Rows.Count; i++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var row = line.Rows[i];
+                        var x = left + i * (cellWidth + margin);
+                        var stripWidth = proportional && !round && row.Seconds > 0
+                            ? Math.Max(8, (int)Math.Round(cellWidth * row.Seconds / longest))
+                            : cellWidth;
+                        var area = new Rectangle(x, (int)top, stripWidth, pictureHeight);
+                        var film = row.Load?.Invoke();
+                        var title = row.Title;
+                        if (film == null)
+                        {
+                            using var missing = new SolidBrush(Color.FromArgb(48, 32, 32));
+                            graphics.FillRectangle(missing, area);
+                            title += " (could not be read)";
+                        }
+                        else
+                        {
+                            DrawFilm(graphics, film, style, area, barWidth);
+                        }
+                        DrawText(graphics, title, new Rectangle(x, (int)top + pictureHeight, cellWidth, titleHeight), StringAlignment.Near);
+                    }
+                }
+                top += rowPitch * line.Units;
+            }
+        }
+        return bitmap;
+    }
+
+    private static List<List<Line>> Flow(List<Line> lines, int count)
+    {
+        var capacity = lines.Sum(x => x.Units) / count;
+        var result = new List<List<Line>> { new() };
+        double used = 0;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var needed = lines[i].Units + (lines[i].Heading != null && i + 1 < lines.Count ? lines[i + 1].Units : 0);
+            if (result.Count < count && used > 0 && used + needed > capacity + 0.5)
+            {
+                result.Add(new List<Line>());
+                used = 0;
+            }
+            result[result.Count - 1].Add(lines[i]);
+            used += lines[i].Units;
+        }
+        return result;
     }
 
     private static void CheckRoom(int width, int height)
