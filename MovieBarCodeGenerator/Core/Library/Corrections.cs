@@ -120,6 +120,10 @@ public class Corrections
         {
             if (_sections.TryGetValue("group " + group.Id, out var changes))
             {
+                // A new title loses the year of the folder name; posters still print it.
+                group.PosterYear = changes.TryGetValue("year", out var year) ? year : group.Year?.ToString();
+                if (changes.TryGetValue("subtitle", out var subtitle))
+                    group.Subtitle = subtitle.Length > 0 ? subtitle : null;
                 if (changes.TryGetValue("title", out var title) && title.Length > 0)
                 {
                     group.Title = title;
@@ -129,12 +133,20 @@ public class Corrections
                     group.Include = IsYes(include);
                 group.SkipStart = Seconds(changes, "skip-start") ?? group.SkipStart;
                 group.SkipEnd = Seconds(changes, "skip-end") ?? group.SkipEnd;
+                if (changes.TryGetValue("cuts", out var cuts))
+                {
+                    foreach (var item in group.Items)
+                        item.KeepRepeats = !IsYes(cuts);
+                }
             }
 
             foreach (var item in group.Items)
             {
                 if (!_sections.TryGetValue("item " + item.File.RelativePath, out var itemChanges))
                     continue;
+                item.PosterYear = itemChanges.TryGetValue("year", out var itemYear) ? itemYear : item.Year?.ToString();
+                if (itemChanges.TryGetValue("cuts", out var cuts))
+                    item.KeepRepeats = !IsYes(cuts);
                 if (itemChanges.TryGetValue("title", out var title))
                 {
                     item.Title = title;
@@ -209,7 +221,8 @@ public class Corrections
         var text = new StringBuilder(
             "# Corrections to a detected library. Remove the '#' in front of a section and a setting to use it.\n"
             + "# group: title, include = no, skip-start = 1:30, skip-end = 45 (opening and closing credits)\n"
-            + "# item:  title, include = no (or yes, for something skipped), order = 1\n");
+            + "#        year = 1999, subtitle = Season one (gallery posters), cuts = no (keep repeated openings)\n"
+            + "# item:  title, include = no (or yes, for something skipped), order = 1, year, cuts = no\n");
         foreach (var group in plan.Groups)
         {
             text.Append($"\n#[group {group.Id}]\n#title = {group.DisplayName}\n");

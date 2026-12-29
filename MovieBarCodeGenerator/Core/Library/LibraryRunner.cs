@@ -1,4 +1,4 @@
-//Copyright 2026 MovieBarCodeGenerator contributors
+﻿//Copyright 2026 MovieBarCodeGenerator contributors
 
 //This file is part of MovieBarCodeGenerator.
 
@@ -39,8 +39,14 @@ public enum LibraryOutputs
     Shows = 4,
     /// <summary>One poster per film series.</summary>
     Series = 8,
-    All = Strips | Seasons | Shows | Series,
+    /// <summary>Gallery layout: one large disc per episode or film.</summary>
+    Singles = 16,
+    /// <summary>Gallery layout: a grid of discs per season.</summary>
+    Discs = 32,
+    All = Strips | Seasons | Shows | Series | Singles | Discs,
 }
+
+public enum PictureKind { Item, Season, Show, Series }
 
 public class LibraryOptions
 {
@@ -62,6 +68,14 @@ public class LibraryOptions
     public int Jobs { get; set; } = 2;
     public bool Overwrite { get; set; }
     public string OutputFolder { get; set; }
+    /// <summary>Print-like posters instead of the dark sheets.</summary>
+    public bool Gallery { get; set; }
+    public bool Dark { get; set; }
+    public bool Labels { get; set; }
+    /// <summary>Leave out openings and credits found to recur across the episodes of a season.</summary>
+    public bool RemoveRepeats { get; set; }
+
+    internal LibraryOptions Copy() => (LibraryOptions)MemberwiseClone();
 }
 
 public class LibraryItemResult
@@ -72,6 +86,33 @@ public class LibraryItemResult
     public bool FromCache { get; set; }
     /// <summary>Null if the file was read.</summary>
     public string Error { get; set; }
+    /// <summary>Repeated parts to leave out, in the film's own times like Range.</summary>
+    public IReadOnlyList<Cut> Cuts { get; set; } = Array.Empty<Cut>();
+    internal Fingerprint Print { get; set; }
+
+    /// <summary>Seconds that are drawn.</summary>
+    public double Length => Range == null ? 0 : Math.Max(0, Cut.Map(Cuts, Range.End) - Cut.Map(Cuts, Range.Start));
+}
+
+/// <summary>One image the library run would make.</summary>
+public class LibraryPicture
+{
+    /// <summary>Below the output folder.</summary>
+    public string Path { get; set; }
+    public PictureKind Kind { get; set; }
+    public LibraryOutputs Output { get; set; }
+    public LibraryGroup Group { get; set; }
+    public int? Season { get; set; }
+    public IReadOnlyList<LibraryItemResult> Items { get; set; }
+    internal string Signature { get; set; }
+    internal Func<Func<LibraryItemResult, PosterFilm>, Bitmap> Draw { get; set; }
+}
+
+public class LibraryPreview
+{
+    /// <summary>Null when there is nothing to show; Message then says why.</summary>
+    public Bitmap Picture { get; set; }
+    public string Message { get; set; }
 }
 
 public class LibrarySummary
@@ -103,6 +144,8 @@ public class LibraryRunner
     private const int StripWidth = 1920;
     private const int StripHeight = 400;
     private const int PosterWidth = 2000;
+    private const int GalleryWidth = 2400;
+    private const int GalleryHeight = 3000;
 
     private readonly FfmpegWrapper _ffmpeg;
     private readonly AnalysisCache _cache;
@@ -126,6 +169,7 @@ public class LibraryRunner
         var summary = new LibrarySummary();
         summary.Warnings.AddRange(plan.Problems);
         var results = Analyse(plan, options, summary, cancellationToken, progress, log);
+        FindRepeats(plan, options, results, log, cancellationToken);
         Draw(plan, options, results, summary, cancellationToken, log);
         return summary;
     }
@@ -184,6 +228,8 @@ public class LibraryRunner
                         x => cached |= x != null && x.StartsWith("Using the "));
                     result.FromCache = cached;
                     result.Range = RangeOf(analysis, result.Group, options, out var warning);
+                    if (options.RemoveRepeats && result.Group.Kind == GroupKind.Show)
+                        result.Print = Fingerprint.Of(analysis);
                     lock (sync)
                     {
                         if (warning != null)
@@ -253,95 +299,262 @@ public class LibraryRunner
         }
     }
 
-    private void Draw(
+    /// <summary>Openings and credits are looked for among the episodes of one season.</summary>
+    private static void FindRepeats(
         LibraryPlan plan, LibraryOptions options, Dictionary<LibraryItem, LibraryItemResult> results,
-        LibrarySummary summary, CancellationToken cancellationToken, Action<string> log)
+        Action<string> log, CancellationToken cancellationToken)
     {
-        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in plan.Groups)
+        if (!options.RemoveRepeats)
+            return;
+
+        foreach (var group in plan.Groups.Where(x => x.Kind == GroupKind.Show))
         {
-            var items = group.Included.Where(x => results.ContainsKey(x)).Select(x => results[x]).ToList();
-            if (items.All(x => x.Error != null))
-                continue;
-
-            var folder = group.Kind == GroupKind.Film ? "Films" : Unique(folders, SafeName(group.DisplayName));
-            folder = Path.Combine(options.OutputFolder, folder);
-
-            foreach (var style in options.Styles)
+            var episodes = group.Included.Where(results.ContainsKey).Select(x => results[x]).Where(x => x.Print != null);
+            foreach (var season in episodes.GroupBy(x => x.Item.Season))
             {
-                var suffix = style.FileNameSuffix + ".png";
-                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (options.Outputs.HasFlag(LibraryOutputs.Strips))
+                var list = season.ToList();
+                var found = RepeatFinder.Find(list.Select(x => x.Print).ToList(), cancellationToken);
+                for (int i = 0; i < list.Count; i++)
                 {
-                    foreach (var result in items.Where(x => x.Error == null))
-                    {
-                        var target = group.Kind == GroupKind.Show ? Path.Combine(folder, SeasonName(result.Item.Season)) : folder;
-                        var name = Unique(names, Path.Combine(target, SafeName(result.Item.DisplayName))) + suffix;
-                        Image(name, style, options, new[] { result }, summary, log, cancellationToken, () =>
-                        {
-                            var film = Load(result, options, cancellationToken);
-                            var settings = new RenderSettings
-                            {
-                                Width = options.Width ?? StripWidth,
-                                Height = options.Height ?? StripHeight,
-                                BarWidth = options.BarWidth,
-                                Start = result.Range.Start,
-                                End = result.Range.End,
-                            };
-                            return style.Render(film.Analysis, settings).ToBitmap();
-                        });
-                    }
-                }
-
-                if (group.Kind == GroupKind.Show)
-                {
-                    var seasons = items.GroupBy(x => x.Item.Season).ToList();
-                    if (options.Outputs.HasFlag(LibraryOutputs.Seasons))
-                    {
-                        foreach (var season in seasons)
-                        {
-                            var title = $"{group.DisplayName} - {SeasonName(season.Key)}";
-                            Sheet(Path.Combine(folder, SeasonName(season.Key)) + suffix, title, style, options,
-                                new[] { season.ToList() }, headings: false, summary, log, cancellationToken);
-                        }
-                    }
-                    if (options.Outputs.HasFlag(LibraryOutputs.Shows))
-                    {
-                        Sheet(Path.Combine(folder, SafeName(group.DisplayName) + " - all seasons") + suffix, group.DisplayName, style, options,
-                            seasons.Select(x => x.ToList()).ToList(), headings: true, summary, log, cancellationToken);
-                    }
-                }
-                else if (group.Kind == GroupKind.Series && options.Outputs.HasFlag(LibraryOutputs.Series))
-                {
-                    Sheet(Path.Combine(folder, SafeName(group.DisplayName) + " - series") + suffix, group.DisplayName, style, options,
-                        new[] { items }, headings: false, summary, log, cancellationToken);
+                    // An episode switched off still helps to find the parts in the others.
+                    if (list[i].Item.KeepRepeats || found[i].Count == 0)
+                        continue;
+                    list[i].Cuts = found[i];
+                    log?.Invoke($"Repeated parts left out of {list[i].Item.File.RelativePath}: "
+                        + string.Join(", ", found[i].Select(c => $"{Clock(c.Start)}-{Clock(c.End)}")));
                 }
             }
         }
     }
 
-    private void Sheet(
-        string path, string title, IAnalysisRenderer style, LibraryOptions options,
-        IReadOnlyList<List<LibraryItemResult>> seasons, bool headings,
-        LibrarySummary summary, Action<string> log, CancellationToken cancellationToken)
+    private static string Clock(double seconds) => $"{(int)seconds / 60}:{(int)seconds % 60:00}";
+
+    /// <summary>Every image of a plan, in the order they are made. Nothing is read or written here.</summary>
+    public static IReadOnlyList<LibraryPicture> Pictures(
+        LibraryPlan plan, LibraryOptions options, IReadOnlyDictionary<LibraryItem, LibraryItemResult> results,
+        CancellationToken cancellationToken = default)
     {
-        var all = seasons.SelectMany(x => x).ToList();
-        Image(path, style, options, all, summary, log, cancellationToken, () =>
+        var pictures = new List<LibraryPicture>();
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in plan.Groups)
+        {
+            var items = group.Included.Where(results.ContainsKey).Select(x => results[x]).ToList();
+            if (items.All(x => x.Error != null))
+                continue;
+
+            var folder = group.Kind == GroupKind.Film ? "Films" : Unique(folders, SafeName(group.DisplayName));
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string Base(LibraryItemResult result)
+            {
+                var target = group.Kind == GroupKind.Show ? Path.Combine(folder, SeasonName(result.Item.Season)) : folder;
+                return Unique(names, Path.Combine(target, SafeName(result.Item.DisplayName)));
+            }
+            var bases = items.Where(x => x.Error == null).ToDictionary(x => x, Base);
+            var seasons = items.GroupBy(x => x.Item.Season).ToList();
+            var manySeasons = seasons.Count(x => x.Key != 0) > 1;
+
+            void Add(LibraryPicture picture)
+            {
+                picture.Group = group;
+                pictures.Add(picture);
+            }
+
+            foreach (var style in options.Styles)
+            {
+                if (options.Outputs.HasFlag(LibraryOutputs.Strips))
+                {
+                    foreach (var pair in bases)
+                        Add(Strip(pair.Key, pair.Value + style.FileNameSuffix + ".png", style, options));
+                }
+
+                var suffix = style.FileNameSuffix + (options.Gallery ? "_gallery.png" : ".png");
+                if (group.Kind == GroupKind.Show)
+                {
+                    var seasonSheets = options.Outputs.HasFlag(LibraryOutputs.Seasons);
+                    if (seasonSheets)
+                    {
+                        foreach (var season in seasons)
+                        {
+                            var picture = Sheet(group, season.ToList(), new[] { season.ToList() }, style, options, PictureKind.Season, cancellationToken);
+                            picture.Path = Path.Combine(folder, SeasonName(season.Key)) + suffix;
+                            picture.Season = season.Key;
+                            picture.Output = LibraryOutputs.Seasons;
+                            Add(picture);
+                        }
+                    }
+                    // With one season the poster of the show would be that season's sheet over again.
+                    if (options.Outputs.HasFlag(LibraryOutputs.Shows) && (manySeasons || !seasonSheets))
+                    {
+                        var picture = Sheet(group, items, seasons.Select(x => x.ToList()).ToList(), style, options, PictureKind.Show, cancellationToken);
+                        picture.Path = Path.Combine(folder, SafeName(group.DisplayName) + " - all seasons") + suffix;
+                        picture.Output = LibraryOutputs.Shows;
+                        Add(picture);
+                    }
+                }
+                else if (group.Kind == GroupKind.Series && options.Outputs.HasFlag(LibraryOutputs.Series))
+                {
+                    var picture = Sheet(group, items, new[] { items }, style, options, PictureKind.Series, cancellationToken);
+                    picture.Path = Path.Combine(folder, SafeName(group.DisplayName) + " - series") + suffix;
+                    picture.Output = LibraryOutputs.Series;
+                    Add(picture);
+                }
+            }
+
+            if (!options.Gallery)
+                continue;
+            if (options.Outputs.HasFlag(LibraryOutputs.Singles))
+            {
+                foreach (var pair in bases)
+                    Add(Single(group, pair.Key, pair.Value + "_poster.png", manySeasons, options));
+            }
+            // With the disc style chosen, the season sheets above are these grids already.
+            if (group.Kind == GroupKind.Show && options.Outputs.HasFlag(LibraryOutputs.Discs)
+                && !(options.Outputs.HasFlag(LibraryOutputs.Seasons) && options.Styles.Any(x => x is DiscRenderer)))
+            {
+                foreach (var season in seasons)
+                {
+                    var picture = Sheet(group, season.ToList(), new[] { season.ToList() }, new DiscRenderer(), options, PictureKind.Season, cancellationToken);
+                    picture.Path = Path.Combine(folder, SeasonName(season.Key)) + "_discs.png";
+                    picture.Season = season.Key;
+                    picture.Output = LibraryOutputs.Discs;
+                    Add(picture);
+                }
+            }
+        }
+        return pictures;
+    }
+
+    private static string Describe(IAnalysisRenderer style, LibraryOptions options) =>
+        $"{style.Name}|{options.Width}|{options.Height}|{options.BarWidth}|{options.Dpi}|{options.ProportionalWidth}|"
+        + new AnalysisSettings { SampleCount = options.SampleCount, RemoveBlackBars = options.RemoveBlackBars, KeyframesOnly = options.KeyframesOnly }.Describe()
+        + (options.Gallery ? $"|gallery|{options.Dark}|{options.Labels}" : "");
+
+    private static LibraryPicture Strip(LibraryItemResult result, string path, IAnalysisRenderer style, LibraryOptions options) => new()
+    {
+        Path = path,
+        Kind = PictureKind.Item,
+        Output = LibraryOutputs.Strips,
+        Season = result.Item.Season,
+        Items = new[] { result },
+        Signature = Describe(style, options),
+        Draw = load =>
+        {
+            var film = load(result);
+            var settings = new RenderSettings
+            {
+                // In the gallery layout the size asked for is the posters'.
+                Width = (options.Gallery ? null : options.Width) ?? StripWidth,
+                Height = (options.Gallery ? null : options.Height) ?? StripHeight,
+                BarWidth = options.BarWidth,
+                Start = film.Range.Start,
+                End = film.Range.End,
+            };
+            return style.Render(film.Analysis, settings).ToBitmap();
+        },
+    };
+
+    /// <summary>The poster size: what was asked for, a missing side following the 4:5 shape.</summary>
+    public static GalleryLook LookOf(LibraryOptions options)
+    {
+        var width = options.Width ?? (options.Height == null ? GalleryWidth : OutputSize.Paired(options.Height.Value, 0.8, sideIsWidth: false));
+        var height = options.Height ?? OutputSize.Paired(width, 0.8, sideIsWidth: true);
+        return new GalleryLook { Width = width, Height = height, Dark = options.Dark, Labels = options.Labels };
+    }
+
+    private static LibraryPicture Single(
+        LibraryGroup group, LibraryItemResult result, string path, bool manySeasons, LibraryOptions options)
+    {
+        var item = result.Item;
+        var (show, showYear) = PosterText.TitleAndYear(group.Title, group.PosterYear ?? group.Year?.ToString());
+        var (title, year) = PosterText.TitleAndYear(item.Title, item.PosterYear ?? item.Year?.ToString() ?? showYear);
+        string under = null;
+        if (group.Kind == GroupKind.Show)
+        {
+            under = group.Subtitle ?? (manySeasons && item.Season > 0 ? $"{show}  /  Season {item.Season}" : show);
+            title = PosterText.EpisodeName(item) ?? title;
+        }
+        else
+        {
+            under = group.Subtitle;
+        }
+        return new LibraryPicture
+        {
+            Path = path,
+            Kind = PictureKind.Item,
+            Output = LibraryOutputs.Singles,
+            Season = item.Season,
+            Items = new[] { result },
+            Signature = Describe(new DiscRenderer(), options) + $"|{title}|{year}|{under}",
+            Draw = load => GalleryComposer.Single(load(result), title, year, under, LookOf(options)),
+        };
+    }
+
+    private static LibraryPicture Sheet(
+        LibraryGroup group, IReadOnlyList<LibraryItemResult> all, IReadOnlyList<List<LibraryItemResult>> seasons,
+        IAnalysisRenderer style, LibraryOptions options, PictureKind kind, CancellationToken cancellationToken)
+    {
+        SheetRow Row(LibraryItemResult result, Func<LibraryItemResult, PosterFilm> load, string label) => new()
+        {
+            Title = label,
+            Seconds = result.Length,
+            Load = () => result.Error == null ? load(result) : null,
+        };
+
+        var picture = new LibraryPicture { Kind = kind, Items = all };
+        if (options.Gallery)
+        {
+            var text = PosterText.For(group, all.Select(x => x.Item).ToList(), kind);
+            picture.Signature = Describe(style, options) + $"|{text.Title}|{text.Side}|{text.Year}|{text.Count}";
+            picture.Draw = load =>
+            {
+                var rows = all.Select((x, i) => Row(x, load,
+                    style is DiscRenderer ? (x.Item.Episodes.Count > 0 ? x.Item.Episodes[0] : i + 1).ToString("00") : x.Item.DisplayName)).ToList();
+                return style is DiscRenderer
+                    ? GalleryComposer.Discs(rows, text, LookOf(options), cancellationToken)
+                    : GalleryComposer.Strips(rows, style, options.BarWidth, text, LookOf(options), cancellationToken);
+            };
+            return picture;
+        }
+
+        var heading = kind == PictureKind.Season ? $"{group.DisplayName} - {SeasonName(all[0].Item.Season)}" : group.DisplayName;
+        picture.Signature = Describe(style, options);
+        picture.Draw = load =>
         {
             var sections = seasons.Select(season =>
             {
-                var section = new SheetSection { Heading = headings ? SeasonName(season[0].Item.Season) : null };
-                section.Rows.AddRange(season.Select(result => new SheetRow
-                {
-                    Title = result.Item.DisplayName,
-                    Seconds = result.Range?.Length ?? 0,
-                    Load = () => result.Error == null ? Load(result, options, cancellationToken) : null,
-                }));
+                var section = new SheetSection { Heading = kind == PictureKind.Show ? SeasonName(season[0].Item.Season) : null };
+                section.Rows.AddRange(season.Select(x => Row(x, load, x.Item.DisplayName)));
                 return section;
             }).ToList();
             return PosterComposer.Sheet(sections, style, options.Width ?? PosterWidth, options.Height, options.BarWidth,
-                title, options.ProportionalWidth, cancellationToken);
-        });
+                heading, options.ProportionalWidth, cancellationToken);
+        };
+        return picture;
+    }
+
+    private static PosterFilm Film(LibraryItemResult result, MovieAnalysis analysis)
+    {
+        var start = Cut.Map(result.Cuts, result.Range.Start);
+        var end = Cut.Map(result.Cuts, result.Range.End);
+        // Never leave nothing: a film made of repeats alone is drawn whole.
+        var cut = end - start > 1;
+        return new PosterFilm
+        {
+            Title = result.Item.DisplayName,
+            Analysis = cut ? Cut.Apply(analysis, result.Cuts) : analysis,
+            Range = cut ? new FilmRange(start, end) : result.Range,
+        };
+    }
+
+    private void Draw(
+        LibraryPlan plan, LibraryOptions options, Dictionary<LibraryItem, LibraryItemResult> results,
+        LibrarySummary summary, CancellationToken cancellationToken, Action<string> log)
+    {
+        foreach (var picture in Pictures(plan, options, results, cancellationToken))
+        {
+            Image(Path.Combine(options.OutputFolder, picture.Path), picture, options, summary, log, cancellationToken,
+                () => picture.Draw(result => Load(result, options, cancellationToken)));
+        }
     }
 
     private PosterFilm Load(LibraryItemResult result, LibraryOptions options, CancellationToken cancellationToken)
@@ -350,7 +563,7 @@ public class LibraryRunner
         {
             var analysis = new AnalysisProvider(_ffmpeg, _cache)
                 .GetAnalysis(result.Item.File.FullPath, Settings(options), cancellationToken);
-            return new PosterFilm { Title = result.Item.DisplayName, Analysis = analysis, Range = result.Range };
+            return Film(result, analysis);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException))
         {
@@ -360,22 +573,134 @@ public class LibraryRunner
     }
 
     /// <summary>
+    /// The picture of one episode or film, one season, or a whole show or series, from cached scans only.
+    /// </summary>
+    /// <param name="maxSide">The picture is composed no larger than this, with the proportions of the real one.</param>
+    public LibraryPreview Preview(
+        LibraryPlan plan, LibraryOptions options, LibraryGroup group, int? season, LibraryItem item, int maxSide,
+        CancellationToken cancellationToken = default)
+    {
+        var provider = new AnalysisProvider(_ffmpeg, _cache);
+        var single = new LibraryPlan { Root = plan.Root };
+        single.Groups.Add(group);
+
+        var results = new Dictionary<LibraryItem, LibraryItemResult>();
+        var missing = new HashSet<LibraryItem>();
+        foreach (var x in group.Items.Where(x => x.Include && group.Include || x == item))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Other seasons are not needed to draw one.
+            if (season != null && item == null && x.Season != season)
+                continue;
+            if (item != null && x != item && (x.Season != item.Season || !options.RemoveRepeats))
+                continue;
+            var result = results[x] = new LibraryItemResult { Group = group, Item = x };
+            try
+            {
+                var analysis = provider.TryGetCached(x.File.FullPath, Settings(options));
+                if (analysis == null)
+                {
+                    missing.Add(x);
+                    result.Error = "not scanned yet";
+                    continue;
+                }
+                result.Range = RangeOf(analysis, group, options, out _);
+                if (options.RemoveRepeats && group.Kind == GroupKind.Show)
+                    result.Print = Fingerprint.Of(analysis);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException)
+            {
+                missing.Add(x);
+                result.Error = ex.Message;
+            }
+        }
+
+        var wanted = item != null ? results.Keys.Where(x => x == item).ToList()
+            : results.Keys.Where(x => season == null || x.Season == season).ToList();
+        if (wanted.Count == 0)
+            return new LibraryPreview { Message = "Nothing ticked here." };
+        if (wanted.Any(missing.Contains))
+        {
+            return new LibraryPreview
+            {
+                Message = wanted.Count == 1 ? "Not scanned yet." : $"Not scanned yet: {wanted.Count(missing.Contains)} of {wanted.Count} files.",
+            };
+        }
+        FindRepeats(single, options, results, null, cancellationToken);
+
+        var scaled = Scaled(options, maxSide);
+        var pictures = Pictures(single, scaled, results, cancellationToken);
+        // Pictures made from the ticked outputs come first, then whatever there is.
+        var every = scaled.Copy();
+        every.Outputs = LibraryOutputs.All;
+        var candidates = pictures.Concat(Pictures(single, every, results, cancellationToken)).ToList();
+
+        LibraryPicture chosen;
+        if (item != null || group.Kind == GroupKind.Film)
+        {
+            var target = item ?? wanted[0];
+            var own = candidates.Where(x => x.Kind == PictureKind.Item && x.Items[0].Item == target).ToList();
+            chosen = own.FirstOrDefault(x => x.Output == LibraryOutputs.Singles) ?? own.FirstOrDefault();
+        }
+        else if (season != null)
+        {
+            chosen = candidates.FirstOrDefault(x => x.Kind == PictureKind.Season && x.Season == season);
+        }
+        else
+        {
+            chosen = candidates.FirstOrDefault(x => x.Kind == PictureKind.Show || x.Kind == PictureKind.Series)
+                ?? candidates.FirstOrDefault(x => x.Kind == PictureKind.Season && x.Season != 0);
+        }
+        if (chosen == null)
+            return new LibraryPreview { Message = "No picture is made of this." };
+
+        return new LibraryPreview
+        {
+            Picture = chosen.Draw(result => Film(result, provider.TryGetCached(result.Item.File.FullPath, Settings(options))
+                ?? throw new IOException("Not scanned yet."))),
+        };
+    }
+
+    /// <summary>The same options at a smaller size of the same shape.</summary>
+    private static LibraryOptions Scaled(LibraryOptions options, int maxSide)
+    {
+        var result = options.Copy();
+        if (options.Gallery)
+        {
+            var look = LookOf(options);
+            var factor = Math.Min(1, (double)maxSide / Math.Max(look.Width, look.Height));
+            result.Width = Math.Max(1, (int)Math.Round(look.Width * factor));
+            result.Height = Math.Max(1, (int)Math.Round(look.Height * factor));
+        }
+        else
+        {
+            var width = options.Width ?? PosterWidth;
+            var factor = Math.Min(1, (double)maxSide / Math.Max(width, options.Height ?? 0));
+            result.Width = Math.Max(1, (int)Math.Round(width * factor));
+            result.Height = options.Height == null ? null : Math.Max(1, (int?)Math.Round(options.Height.Value * factor) ?? 1);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Draw and save one image, unless it is already what would be drawn. An existing file is only replaced
     /// if it is one this program wrote and nobody changed since, or with Overwrite.
     /// </summary>
     private void Image(
-        string path, IAnalysisRenderer style, LibraryOptions options, IReadOnlyList<LibraryItemResult> items,
+        string path, LibraryPicture picture, LibraryOptions options,
         LibrarySummary summary, Action<string> log, CancellationToken cancellationToken, Func<Bitmap> draw)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var what = new StringBuilder($"{style.Name}|{options.Width}|{options.Height}|{options.BarWidth}|{options.Dpi}|{options.ProportionalWidth}|{Settings(options).Describe()}");
-            foreach (var result in items)
+            var what = new StringBuilder(picture.Signature);
+            foreach (var result in picture.Items)
             {
                 var file = new FileInfo(result.Item.File.FullPath);
                 what.Append($"\n{result.Item.DisplayName}|{result.Item.Season}|{file.Name}|{(file.Exists ? file.Length : 0)}|"
                     + $"{(file.Exists ? file.LastWriteTimeUtc.Ticks : 0)}|{result.Range?.Start:0.###}|{result.Range?.End:0.###}|{result.Error != null}");
+                foreach (var cut in result.Cuts)
+                    what.Append($"|cut {cut.Start:0.###}-{cut.End:0.###}");
             }
             var signature = Hash(what.ToString());
             var record = Path.Combine(_cache.Directory, "outputs", Hash(Path.GetFullPath(path).ToLowerInvariant()) + ".txt");

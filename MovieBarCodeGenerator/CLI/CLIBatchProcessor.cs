@@ -128,6 +128,11 @@ This parameter can be set multiple times.",
             "Try to detect and leave out a dark introduction and the end credits.\nDefaults to False.",
             x => arguments.SkipCredits = x != null);
 
+        options.Add("remove-repeats",
+            "With --library: find openings and credits that recur across the episodes of a season and leave them out. "
+            + "What is cut is listed; add 'cuts = no' for an episode in the corrections file to keep it whole.\nDefaults to False.",
+            x => arguments.RemoveRepeats = x != null);
+
         options.Add("style=",
             "Also generate these styles from a cached analysis of the film (comma separated, or 'all'): "
             + string.Join(", ", StyleCatalog.All.Select(x => x.Name))
@@ -179,7 +184,7 @@ This parameter can be set multiple times.",
             x => arguments.PlanOnly = x != null);
 
         options.Add("make=",
-            "With --library: which images, comma separated: strips, seasons, shows, series, all (default).",
+            "With --library: which images, comma separated: strips, seasons, shows, series, singles and discs (gallery only), all (default).",
             x => arguments.RawMake = x);
 
         options.Add("widths=",
@@ -682,6 +687,10 @@ This parameter can be set multiple times.",
             RemoveBlackBars = arguments.RemoveBlackBars,
             KeyframesOnly = arguments.Fast,
             SkipCredits = arguments.SkipCredits,
+            RemoveRepeats = arguments.RemoveRepeats,
+            Gallery = arguments.Gallery,
+            Dark = arguments.Dark,
+            Labels = arguments.Labels,
             SkipStart = Seconds(arguments.RawTrimStart),
             SkipEnd = Seconds(arguments.RawTrimEnd),
             Overwrite = arguments.Overwrite,
@@ -710,7 +719,7 @@ This parameter can be set multiple times.",
             foreach (var part in arguments.RawMake.Split(','))
             {
                 if (!Enum.TryParse<LibraryOutputs>(part.Trim(), ignoreCase: true, out var output) || part.Trim().Any(char.IsDigit))
-                    throw new ParameterValidationException("--make takes strips, seasons, shows, series or all.");
+                    throw new ParameterValidationException("--make takes strips, seasons, shows, series, singles, discs or all.");
                 options.Outputs |= output;
             }
         }
@@ -916,6 +925,7 @@ class RawArguments
     public string RawTrimStart { get; set; }
     public string RawTrimEnd { get; set; }
     public bool SkipCredits { get; set; }
+    public bool RemoveRepeats { get; set; }
     public string RawStyles { get; set; }
     public IReadOnlyList<IAnalysisRenderer> Styles { get; set; }
     public string RawSamples { get; set; }

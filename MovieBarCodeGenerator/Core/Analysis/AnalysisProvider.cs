@@ -34,6 +34,14 @@ public class AnalysisProvider
         _cache = cache;
     }
 
+    /// <summary>The analysis if this file was analysed before; nothing is read from the film. Null otherwise.</summary>
+    public MovieAnalysis TryGetCached(string inputPath, AnalysisSettings settings)
+    {
+        if (_cache == null)
+            return null;
+        return _cache.TryLoad(_cache.GetCachePath(inputPath, settings)) ?? _cache.TryLoadMoved(inputPath, settings);
+    }
+
     public MovieAnalysis GetAnalysis(
         string inputPath,
         AnalysisSettings settings,

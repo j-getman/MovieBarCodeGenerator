@@ -306,8 +306,8 @@ public class LibraryRunTests
 
         Assert.AreEqual(1, first.Analysed);
         Assert.AreEqual(1, first.Failures.Count);
-        // One strip, the season sheet and the show poster.
-        Assert.AreEqual(3, first.Written);
+        // One strip and the season sheet; one season makes no second, identical show poster.
+        Assert.AreEqual(2, first.Written);
         CollectionAssert.AreEqual(before, Snapshot(), "the media folder is never changed");
 
         Clip("Show/Season 01/Show - S01E03.mkv", "blue");
@@ -315,8 +315,8 @@ public class LibraryRunTests
 
         Assert.AreEqual(1, second.FromCache);
         Assert.AreEqual(1, second.Analysed);
-        // The new strip, and the sheet and poster which gained a row. The first strip is left.
-        Assert.AreEqual(3, second.Written);
+        // The new strip, and the sheet which gained a row. The first strip is left.
+        Assert.AreEqual(2, second.Written);
         Assert.AreEqual(1, second.Unchanged);
     }
 

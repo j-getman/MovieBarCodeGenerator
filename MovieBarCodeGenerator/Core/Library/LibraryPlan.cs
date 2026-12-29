@@ -48,6 +48,10 @@ public class LibraryItem
     public int? Year { get; set; }
     /// <summary>Set by the user to override the place in the group.</summary>
     public double? Order { get; set; }
+    /// <summary>The year to print, when set by the user or kept from before a title was changed.</summary>
+    public string PosterYear { get; set; }
+    /// <summary>Set by the user: keep the parts found to repeat.</summary>
+    public bool KeepRepeats { get; set; }
     public bool Include { get; set; } = true;
     /// <summary>Why the scanner left it out; null if it did not.</summary>
     public string SkipReason { get; set; }
@@ -90,6 +94,9 @@ public class LibraryGroup
     public string Title { get; set; }
     public int? Year { get; set; }
     public List<LibraryItem> Items { get; } = new();
+    public string PosterYear { get; set; }
+    /// <summary>The user's words for the small line of a poster.</summary>
+    public string Subtitle { get; set; }
     public bool Include { get; set; } = true;
     /// <summary>Seconds of opening and closing credits to leave out of every item; null for the run's setting.</summary>
     public double? SkipStart { get; set; }
