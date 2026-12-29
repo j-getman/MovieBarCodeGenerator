@@ -55,6 +55,7 @@ public class LibraryScanner
             .ToList();
 
         GroupFilms(rootName ?? "", candidates);
+        AttachExtras(candidates);
 
         var plan = new LibraryPlan();
         foreach (var group in candidates.GroupBy(x => x.GroupKey).Select(x => x.ToList()))
@@ -139,6 +140,7 @@ public class LibraryScanner
             return new Candidate
             {
                 Item = item,
+                Folders = folders,
                 Kind = GroupKind.Show,
                 GroupKey = $"show|{MediaNames.Key(show)}|{year}",
                 GroupTitle = show,
@@ -225,6 +227,24 @@ public class LibraryScanner
             else
             {
                 film.GroupKey = "film|" + FilmKey(film);
+            }
+        }
+    }
+
+    /// <summary>A sample or trailer is listed with what it lies next to, not as a film of its own.</summary>
+    private static void AttachExtras(List<Candidate> candidates)
+    {
+        foreach (var extra in candidates.Where(x => x.Kind == GroupKind.Film && x.Item.SkipReason != null && x.Folders.Count > 0))
+        {
+            var folder = string.Join("/", extra.Folders) + "/";
+            var owner = candidates.FirstOrDefault(x => x.Item.SkipReason == null
+                && (string.Join("/", x.Folders) + "/").StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+            if (owner != null)
+            {
+                extra.Kind = owner.Kind;
+                extra.GroupKey = owner.GroupKey;
+                extra.GroupTitle = owner.GroupTitle;
+                extra.GroupYear = owner.GroupYear;
             }
         }
     }

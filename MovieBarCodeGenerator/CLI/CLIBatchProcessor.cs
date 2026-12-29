@@ -19,6 +19,7 @@
 using Mono.Options;
 using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Library;
 using MovieBarCodeGenerator.Core.Rendering;
 using PhotoSauce.MagicScaler;
 using System.Collections.Generic;
@@ -144,6 +145,36 @@ This parameter can be set multiple times.",
             "Title written at the top of a --poster.",
             x => arguments.Heading = x);
 
+        options.Add("library=",
+            "Make images for a whole folder of TV shows and films (Plex or Jellyfin style). "
+            + "Uses --style, --size, --crop, --skip-credits, --trim-start/--trim-end (credits of every episode), --out (a folder). "
+            + "Nothing is ever written in the library.",
+            x => arguments.Library = x);
+
+        options.Add("plan",
+            "With --library: only show what was found and what would be made, and write a corrections file to edit.",
+            x => arguments.PlanOnly = x != null);
+
+        options.Add("make=",
+            "With --library: which images, comma separated: strips, seasons, shows, series, all (default).",
+            x => arguments.RawMake = x);
+
+        options.Add("widths=",
+            "With --library: 'equal' (default) or 'runtime' for strips as long as their film on sheets and posters.",
+            x => arguments.RawWidths = x);
+
+        options.Add("prefer=",
+            "With --library: which of two copies to keep: largest (default), smallest, or a word in the name such as 1080p.",
+            x => arguments.Prefer = x);
+
+        options.Add("jobs=",
+            "With --library: how many files are read at once. Default: 2 (1 is kinder to a slow network share).",
+            x => arguments.RawJobs = x);
+
+        options.Add("low-priority",
+            "With --library: run FFmpeg at low priority, for runs that should not get in the way.",
+            x => arguments.LowPriority = x != null);
+
         options.Add("samples=",
             $"Number of frames sampled for --style. Default: {AnalysisSettings.DefaultSampleCount}",
             x => arguments.RawSamples = x);
@@ -188,6 +219,20 @@ This parameter can be set multiple times.",
         catch (ParameterValidationException ex)
         {
             Console.WriteLine($"Error: {ex.Message}\n");
+            return;
+        }
+
+        if (arguments.Library != null)
+        {
+            try
+            {
+                await Task.Run(() => ProcessLibrary(arguments));
+            }
+            catch (Exception ex) when (ex is ParameterValidationException || ex is IOException || ex is UnauthorizedAccessException
+                || ex is ArgumentException || ex is NotSupportedException)
+            {
+                Console.WriteLine($"Error: {ex.Message}");
+            }
             return;
         }
 
@@ -440,6 +485,113 @@ This parameter can be set multiple times.",
         return range.Trim(duration, trimStart, trimEnd);
     }
 
+    private void ProcessLibrary(RawArguments arguments)
+    {
+        if (arguments.NoCache)
+            throw new ParameterValidationException("--library needs the cache: it cannot be used with --no-cache.");
+
+        var options = LibraryOptionsFrom(arguments);
+        var cache = new AnalysisCache(arguments.CacheDirectory);
+
+        Console.WriteLine($"Looking through '{arguments.Library}'...");
+        var plan = FolderWalker.Scan(arguments.Library, new LibraryScanner { Prefer = arguments.Prefer });
+        var corrections = Corrections.LoadFor(cache.Directory, plan);
+        corrections.Apply(plan);
+        options.OutputFolder = arguments.RawOutput?.Trim('"') is { Length: > 0 } x ? x
+            : LibraryRunner.SafeName(Path.GetFileName(plan.Root.TrimEnd('/', '\\'))) + " barcodes";
+        LibraryRunner.CheckLocation(plan.Root, options.OutputFolder, "output");
+        LibraryRunner.CheckLocation(plan.Root, cache.Directory, "cache");
+
+        Console.WriteLine(LibraryPlanText.Describe(plan));
+        foreach (var warning in corrections.Warnings)
+            Console.WriteLine("Warning: " + warning);
+
+        if (!plan.Included.Any())
+        {
+            Console.WriteLine("No video to read.");
+            return;
+        }
+
+        if (arguments.PlanOnly)
+        {
+            corrections.SaveTemplate(plan);
+            Console.WriteLine($"Output folder: {Path.GetFullPath(options.OutputFolder)}");
+            Console.WriteLine($"To correct titles, order or what is left out, edit: {corrections.Path}");
+            return;
+        }
+
+        var ffmpeg = new FfmpegWrapper("ffmpeg.exe")
+        {
+            Priority = arguments.LowPriority ? System.Diagnostics.ProcessPriorityClass.BelowNormal : null,
+            StallTimeout = TimeSpan.FromMinutes(10),
+        };
+        var lastPercent = -1;
+        var progress = new SynchronousProgress(value =>
+        {
+            var percent = (int)(value * 100);
+            if (percent >= lastPercent + 5)
+            {
+                lastPercent = percent;
+                Console.WriteLine($"Reading: {percent}%");
+            }
+        });
+        var summary = new LibraryRunner(ffmpeg, cache).Run(plan, options, CancellationToken.None, progress, line => Console.WriteLine(line));
+        Console.WriteLine();
+        Console.WriteLine(summary);
+    }
+
+    private static LibraryOptions LibraryOptionsFrom(RawArguments arguments)
+    {
+        int Positive(string value, string error) =>
+            int.TryParse(value, out var result) && result > 0 ? result : throw new ParameterValidationException(error);
+
+        double Seconds(string value)
+        {
+            if (value == null)
+                return 0;
+            return FilmRange.TryParseTime(value, out var seconds) ? seconds : throw new ParameterValidationException("Invalid trim time.");
+        }
+
+        var options = new LibraryOptions
+        {
+            RemoveBlackBars = arguments.RemoveBlackBars,
+            KeyframesOnly = arguments.Fast,
+            SkipCredits = arguments.SkipCredits,
+            SkipStart = Seconds(arguments.RawTrimStart),
+            SkipEnd = Seconds(arguments.RawTrimEnd),
+            Overwrite = arguments.Overwrite,
+            Dpi = arguments.Dpi,
+            BarWidth = Positive(arguments.RawBarWidth, "Invalid bar width."),
+            Width = arguments.WidthSpecified || arguments.RawSize != null ? Positive(arguments.RawWidth, "Invalid output width.") : null,
+            Height = arguments.RawHeight != null ? Positive(arguments.RawHeight, "Invalid output height.") : null,
+        };
+        if (arguments.Styles.Any())
+            options.Styles = arguments.Styles;
+        if (arguments.RawSamples != null)
+            options.SampleCount = Math.Min(100000, Positive(arguments.RawSamples, "Invalid sample count."));
+        if (arguments.RawJobs != null)
+            options.Jobs = Positive(arguments.RawJobs, "Invalid number of jobs.");
+
+        switch ((arguments.RawWidths ?? "equal").ToLowerInvariant())
+        {
+            case "equal": break;
+            case "runtime": options.ProportionalWidth = true; break;
+            default: throw new ParameterValidationException("--widths is 'equal' or 'runtime'.");
+        }
+
+        if (arguments.RawMake != null)
+        {
+            options.Outputs = LibraryOutputs.None;
+            foreach (var part in arguments.RawMake.Split(','))
+            {
+                if (!Enum.TryParse<LibraryOutputs>(part.Trim(), ignoreCase: true, out var output) || part.Trim().Any(char.IsDigit))
+                    throw new ParameterValidationException("--make takes strips, seasons, shows, series or all.");
+                options.Outputs |= output;
+            }
+        }
+        return options;
+    }
+
     private void CreatePoster(RawArguments arguments, List<string> inputs)
     {
         if (arguments.Poster && arguments.Compare)
@@ -589,6 +741,13 @@ class RawArguments
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
+    public string Library { get; set; }
+    public bool PlanOnly { get; set; }
+    public string RawMake { get; set; }
+    public string RawWidths { get; set; }
+    public string Prefer { get; set; } = "largest";
+    public string RawJobs { get; set; }
+    public bool LowPriority { get; set; }
     public bool Poster { get; set; }
     public bool Compare { get; set; }
     public string Heading { get; set; }

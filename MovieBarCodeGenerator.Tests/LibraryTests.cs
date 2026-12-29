@@ -169,6 +169,7 @@ public class LibraryScanTests
             "Trailer Park Boys (2006)/Trailer Park Boys (2006).mkv");
 
         CollectionAssert.AreEqual(new[] { "Heat", "Trailer Park Boys" }, plan.Included.Select(x => x.Title).ToArray());
+        Assert.AreEqual(2, plan.Groups.Count, "extras are listed with their film");
         Assert.AreEqual(3, plan.Groups.SelectMany(x => x.Items).Count(x => x.SkipReason != null));
     }
 
