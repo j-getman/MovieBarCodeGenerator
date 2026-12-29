@@ -17,6 +17,7 @@
 
 
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 using MovieBarCodeGenerator.Core.Rendering;
 using System.Collections.Generic;
 using System.Drawing;
@@ -74,6 +75,10 @@ public class LibraryOptions
     public bool Labels { get; set; }
     /// <summary>Leave out openings and credits found to recur across the episodes of a season.</summary>
     public bool RemoveRepeats { get; set; }
+    /// <summary>Null to leave colours as they are.</summary>
+    public ColourSettings Colour { get; set; }
+    /// <summary>Source overrides; only its matrix, range and HDR choices are used.</summary>
+    public AnalysisSettings Source { get; set; }
 
     internal LibraryOptions Copy() => (LibraryOptions)MemberwiseClone();
 }
@@ -106,6 +111,8 @@ public class LibraryPicture
     public IReadOnlyList<LibraryItemResult> Items { get; set; }
     internal string Signature { get; set; }
     internal Func<Func<LibraryItemResult, PosterFilm>, Bitmap> Draw { get; set; }
+    /// <summary>Filled by Draw with 16 bit colour.</summary>
+    internal List<(Rectangle Area, PixelImage Picture)> Layers { get; } = new();
 }
 
 public class LibraryPreview
@@ -188,12 +195,17 @@ public class LibraryRunner
         }
     }
 
-    private AnalysisSettings Settings(LibraryOptions options) => new()
+    private static AnalysisSettings Settings(LibraryOptions options)
     {
-        SampleCount = options.SampleCount,
-        RemoveBlackBars = options.RemoveBlackBars,
-        KeyframesOnly = options.KeyframesOnly,
-    };
+        var result = new AnalysisSettings
+        {
+            SampleCount = options.SampleCount,
+            RemoveBlackBars = options.RemoveBlackBars,
+            KeyframesOnly = options.KeyframesOnly,
+        };
+        result.UseSource(options.Source);
+        return result;
+    }
 
     private Dictionary<LibraryItem, LibraryItemResult> Analyse(
         LibraryPlan plan, LibraryOptions options, LibrarySummary summary,
@@ -426,18 +438,22 @@ public class LibraryRunner
 
     private static string Describe(IAnalysisRenderer style, LibraryOptions options) =>
         $"{style.Name}|{options.Width}|{options.Height}|{options.BarWidth}|{options.Dpi}|{options.ProportionalWidth}|"
-        + new AnalysisSettings { SampleCount = options.SampleCount, RemoveBlackBars = options.RemoveBlackBars, KeyframesOnly = options.KeyframesOnly }.Describe()
-        + (options.Gallery ? $"|gallery|{options.Dark}|{options.Labels}" : "");
+        + Settings(options).Describe()
+        + (options.Gallery ? $"|gallery|{options.Dark}|{options.Labels}" : "")
+        + (options.Colour == null ? "" : "|colour|" + options.Colour);
 
-    private static LibraryPicture Strip(LibraryItemResult result, string path, IAnalysisRenderer style, LibraryOptions options) => new()
+    private static LibraryPicture Strip(LibraryItemResult result, string path, IAnalysisRenderer style, LibraryOptions options)
     {
+        var picture = new LibraryPicture
+        {
         Path = path,
         Kind = PictureKind.Item,
         Output = LibraryOutputs.Strips,
         Season = result.Item.Season,
         Items = new[] { result },
         Signature = Describe(style, options),
-        Draw = load =>
+        };
+        picture.Draw = load =>
         {
             var film = load(result);
             var settings = new RenderSettings
@@ -448,17 +464,22 @@ public class LibraryRunner
                 BarWidth = options.BarWidth,
                 Start = film.Range.Start,
                 End = film.Range.End,
+                Colour = options.Colour,
             };
-            return style.Render(film.Analysis, settings).ToBitmap();
-        },
-    };
+            var pixels = style.Render(film.Analysis, settings);
+            if (pixels.Deep != null)
+                picture.Layers.Add((new Rectangle(0, 0, pixels.Width, pixels.Height), pixels));
+            return pixels.ToBitmap();
+        };
+        return picture;
+    }
 
     /// <summary>The poster size: what was asked for, a missing side following the 4:5 shape.</summary>
     public static GalleryLook LookOf(LibraryOptions options)
     {
         var width = options.Width ?? (options.Height == null ? GalleryWidth : OutputSize.Paired(options.Height.Value, 0.8, sideIsWidth: false));
         var height = options.Height ?? OutputSize.Paired(width, 0.8, sideIsWidth: true);
-        return new GalleryLook { Width = width, Height = height, Dark = options.Dark, Labels = options.Labels };
+        return new GalleryLook { Width = width, Height = height, Dark = options.Dark, Labels = options.Labels, Colour = options.Colour };
     }
 
     private static LibraryPicture Single(
@@ -477,7 +498,7 @@ public class LibraryRunner
         {
             under = group.Subtitle;
         }
-        return new LibraryPicture
+        var picture = new LibraryPicture
         {
             Path = path,
             Kind = PictureKind.Item,
@@ -485,8 +506,15 @@ public class LibraryRunner
             Season = item.Season,
             Items = new[] { result },
             Signature = Describe(new DiscRenderer(), options) + $"|{title}|{year}|{under}",
-            Draw = load => GalleryComposer.Single(load(result), title, year, under, LookOf(options)),
         };
+        picture.Draw = load =>
+        {
+            var look = LookOf(options);
+            var bitmap = GalleryComposer.Single(load(result), title, year, under, look);
+            picture.Layers.AddRange(look.Layers);
+            return bitmap;
+        };
+        return picture;
     }
 
     private static LibraryPicture Sheet(
@@ -509,9 +537,12 @@ public class LibraryRunner
             {
                 var rows = all.Select((x, i) => Row(x, load,
                     style is DiscRenderer ? (x.Item.Episodes.Count > 0 ? x.Item.Episodes[0] : i + 1).ToString("00") : x.Item.DisplayName)).ToList();
-                return style is DiscRenderer
-                    ? GalleryComposer.Discs(rows, text, LookOf(options), cancellationToken)
-                    : GalleryComposer.Strips(rows, style, options.BarWidth, text, LookOf(options), cancellationToken);
+                var look = LookOf(options);
+                var bitmap = style is DiscRenderer
+                    ? GalleryComposer.Discs(rows, text, look, cancellationToken)
+                    : GalleryComposer.Strips(rows, style, options.BarWidth, text, look, cancellationToken);
+                picture.Layers.AddRange(look.Layers);
+                return bitmap;
             };
             return picture;
         }
@@ -527,7 +558,7 @@ public class LibraryRunner
                 return section;
             }).ToList();
             return PosterComposer.Sheet(sections, style, options.Width ?? PosterWidth, options.Height, options.BarWidth,
-                heading, options.ProportionalWidth, cancellationToken);
+                heading, options.ProportionalWidth, cancellationToken, options.Colour);
         };
         return picture;
     }
@@ -667,6 +698,14 @@ public class LibraryRunner
     private static LibraryOptions Scaled(LibraryOptions options, int maxSide)
     {
         var result = options.Copy();
+        // Windows do not manage colour: previews are shown in sRGB.
+        if (result.Colour != null)
+        {
+            var shown = result.Colour.Copy();
+            shown.Space = OutputSpace.Srgb;
+            shown.Depth = 8;
+            result.Colour = shown.OrNull();
+        }
         if (options.Gallery)
         {
             var look = LookOf(options);
@@ -722,11 +761,11 @@ public class LibraryRunner
                 }
             }
 
+            picture.Layers.Clear();
             using var bitmap = draw();
-            if (options.Dpi != null)
-                bitmap.SetResolution(options.Dpi.Value, options.Dpi.Value);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            ImageWriter.Save(bitmap, path, options.Colour, options.Dpi, picture.Layers);
+            picture.Layers.Clear();
             Directory.CreateDirectory(Path.GetDirectoryName(record));
             File.WriteAllText(record, signature + "\n" + Stamp(path));
             summary.Written++;

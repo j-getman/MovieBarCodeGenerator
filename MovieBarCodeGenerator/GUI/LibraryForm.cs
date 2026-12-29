@@ -18,6 +18,7 @@
 
 using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 using MovieBarCodeGenerator.Core.Library;
 using MovieBarCodeGenerator.Core.Rendering;
 using System.Collections.Generic;
@@ -66,6 +67,9 @@ public class LibraryForm : Form
     private readonly CheckBox _crop = Option("Remove black bars", true);
     private readonly CheckBox _skipCredits = Option("Skip credits", false);
     private readonly CheckBox _lowPriority = Option("Low priority", false);
+    private readonly ComboBox _preset = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+    private readonly ColourPresets _presets = new();
+    private const string NoPreset = "As filmed";
     private readonly NumericUpDown _jobs = new() { Minimum = 1, Maximum = 16, Value = 2, Width = 45 };
     private readonly TreeView _tree = new() { Dock = DockStyle.Fill, CheckBoxes = true, LabelEdit = true, HideSelection = false };
     private readonly Button _up = new() { Text = "Move up", AutoSize = true };
@@ -111,7 +115,7 @@ public class LibraryForm : Form
             Row(Caption("Media folder:"), _folder, _browse, _find),
             Row(Caption("Save images to:"), _output, _browseOutput),
             Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional),
-            Row(_gallery, _dark, _labels, _singles, _discs),
+            Row(_gallery, _dark, _labels, _singles, _discs, Caption("Colour preset:"), _preset),
             Row(_crop, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
         var edit = Row(_up, _down, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,
@@ -157,6 +161,11 @@ public class LibraryForm : Form
         foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats })
             box.CheckedChanged += (s, e) => { EnableOptions(); QueuePreview(); };
         _style.SelectedIndexChanged += (s, e) => QueuePreview();
+        _preset.Items.Add(NoPreset);
+        _preset.SelectedIndex = 0;
+        _preset.DropDown += (s, e) => FillPresets();
+        _preset.SelectedIndexChanged += (s, e) => QueuePreview();
+        FillPresets();
         _size.Changed += (s, e) => QueuePreview();
         EnableOptions();
         _skipStart.Leave += (s, e) => SaveSkip(_skipStart, "skip-start");
@@ -486,6 +495,19 @@ public class LibraryForm : Form
         _previewNote.Text = preview.Message ?? "Preview from the scan. Make images writes it at full size.";
     }
 
+    /// <summary>The presets saved in Explore.</summary>
+    private void FillPresets()
+    {
+        var chosen = (string)_preset.SelectedItem;
+        var names = new ColourPresets(_presets.Path).Names.ToArray();
+        if (names.Length == _preset.Items.Count - 1 && names.All(x => _preset.Items.Contains(x)))
+            return;
+        _preset.Items.Clear();
+        _preset.Items.Add(NoPreset);
+        _preset.Items.AddRange(names.Cast<object>().ToArray());
+        _preset.SelectedItem = _preset.Items.Contains(chosen) ? chosen : NoPreset;
+    }
+
     private LibraryOptions Options()
     {
         var options = new LibraryOptions
@@ -498,6 +520,7 @@ public class LibraryForm : Form
             Dark = _dark.Checked,
             Labels = _labels.Checked,
             RemoveRepeats = _repeats.Checked,
+            Colour = _preset.SelectedIndex > 0 ? new ColourPresets(_presets.Path).Get((string)_preset.SelectedItem)?.OrNull() : null,
             ProportionalWidth = _proportional.Checked,
             RemoveBlackBars = _crop.Checked,
             SkipCredits = _skipCredits.Checked,

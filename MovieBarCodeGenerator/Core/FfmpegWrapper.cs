@@ -173,6 +173,22 @@ public class FfmpegWrapper
     /// </summary>
     internal static string KeyframePadding(double length) => $"tpad=stop_mode=clone:stop_duration={length.ToInvariantString()}";
 
+    /// <summary>Whether this FFmpeg was built with a filter.</summary>
+    public bool HasFilter(string name)
+    {
+        try
+        {
+            using var process = StartFfmpegInstance("-hide_banner -filters");
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(10000);
+            return output.Contains(" " + name + " ");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is IOException)
+        {
+            return false;
+        }
+    }
+
     public MediaInfo GetMediaInfo(string inputPath, CancellationToken cancellationToken, Action<string> log = null)
     {
         log?.Invoke("Getting input duration from FFmpeg...");

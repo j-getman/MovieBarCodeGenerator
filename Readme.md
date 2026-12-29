@@ -80,6 +80,52 @@ The posters use Montserrat and Anton, included under the SIL Open Font Licence
 ([MovieBarCodeGenerator/Fonts](MovieBarCodeGenerator/Fonts)); if they cannot be loaded, installed
 Windows fonts are used. No show or film logos are added.
 
+## Colour
+
+"Colour..." in Explore, or `--colour` on the command line. Nothing changes until something is set: the
+defaults give the same files as before. Settings apply to the styles and posters drawn from a scan, not to
+the standard and legacy versions of the main window, and need no new scan.
+
+| Setting | `--colour` name | |
+|---|---|---|
+| Exposure | `exposure` | -5 to 5 stops, in linear light |
+| Temperature, tint | `temperature`, `tint` | -100 to 100; white balance style gains. Relative, not Kelvin. Positive is warmer, magenta |
+| Contrast, black and white point | `contrast`, `black`, `white` | -100 to 100, on OKLab lightness |
+| Saturation, vibrance | `saturation`, `vibrance` | -100 to 100, on OKLab chroma; vibrance lifts muted colours most |
+| Colour from | `from` | `average`, `vivid`, `dominant`, `median`; Smooth and Shots only |
+| Mix colours in | `mix` | `linear` (default), `srgb` (as older tools, darker), `oklab`; no effect on palette and slit scan |
+| Output space, depth | `space`, `depth` | `srgb`, `p3`, `adobergb`; `8` or `16` |
+
+Colours that do not fit the output space lose chroma at the same hue and lightness; channels are not
+clipped one by one. Presets are saved by name from the window (in
+`%LOCALAPPDATA%\MovieBarCodeGenerator\colour-presets.txt`), chosen in the Library window, or given as
+`--colour="My look"`.
+
+    MovieBarCodeGenerator --in film.mkv --style=smooth --colour=vibrance=25,space=p3 --out film.png
+    MovieBarCodeGenerator --in film.mkv --colour=space=adobergb,depth=16 --out film.tif
+
+With colour settings, files carry an ICC profile (built in the program). PNG is 8 or 16 bit, TIFF is
+always 16 bit. What "16 bit" holds:
+
+- Averages of the columns, smooth, rings, spiral, disc, ridgeline and shots styles keep their precision
+  (the scan stores 16 bit linear averages of 8 bit frames).
+- Slit scan, palette and strata, the vivid, dominant and median choices, and sRGB or OKLab mixing come from
+  stored 8 bit pictures. sRGB and OKLab mixing also use the thumbnails, so strips have less vertical detail.
+- Posters keep 16 bit inside their pictures (gallery layout; text and paper are 8 bit). The dark
+  `--poster`, season sheets and `--compare` are 8 bit inside a 16 bit file.
+
+**Wide gamut.** Frames are decoded to 8 bit RGB treated as sRGB / BT.709, so a Display P3 or Adobe RGB
+file holds no extra colour from the film; only the adjustments can reach beyond sRGB. HDR films are tone
+mapped to BT.709 first. Primaries of SDR films in BT.2020 are not converted. Previews are shown in sRGB.
+
+### Source (needs a new scan)
+
+FFmpeg follows the colour matrix and range tagged in a file. For wrongly tagged or untagged ones:
+`--source-matrix bt601|bt709|bt2020` and `--source-range limited|full`. For HDR: `--tonemap
+hable|mobius|reinhard|bt2390` and `--peak` (nits). BT.2390 needs an FFmpeg with libplacebo and a graphics
+device, and is offered in the window only if the filter exists. These are part of the cache key. In the
+window they are in Explore's Colour panel; the Library window always uses the file's own tags.
+
 ## Library mode: whole shows and film series
 
 Press "Library..." in the window, or:

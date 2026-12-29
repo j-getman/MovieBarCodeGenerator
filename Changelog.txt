@@ -1,5 +1,7 @@
 Unreleased
 ------------------------
+- [added] Colour controls and presets (--colour), sRGB / Display P3 / Adobe RGB output with ICC profiles, 16 bit PNG and TIFF.
+- [added] Overrides for source matrix, range and HDR tone mapping.
 - [added] Gallery posters: white or black, portrait 4:5, 2:3 and A sizes, bundled OFL fonts (--layout=gallery).
 - [added] Disc style: the strip wrapped clockwise around an empty centre.
 - [added] Custom output sizes with an optional locked shape, in Explore and Library.

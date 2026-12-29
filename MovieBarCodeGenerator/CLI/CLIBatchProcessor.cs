@@ -19,6 +19,7 @@
 using Mono.Options;
 using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 using MovieBarCodeGenerator.Core.Library;
 using MovieBarCodeGenerator.Core.Rendering;
 using PhotoSauce.MagicScaler;
@@ -173,6 +174,30 @@ This parameter can be set multiple times.",
             "With --layout=gallery: the year to print. Left out if not given.",
             x => arguments.Year = x);
 
+        options.Add("colour=|color=",
+            "Colour of styles and posters: a preset saved in the window, or settings such as "
+            + "exposure=0.5,contrast=10,black=0,white=0,saturation=10,vibrance=20,temperature=-5,tint=0,"
+            + "from=vivid (average, vivid, dominant, median; smooth and shots only),mix=srgb (linear, srgb, oklab),"
+            + "space=p3 (srgb, p3, adobergb),depth=16. An --out ending in .tif gives a 16 bit TIFF. "
+            + "Implies --style=columns if no style is given.",
+            x => arguments.RawColour = x);
+
+        options.Add("source-matrix=",
+            "For wrongly tagged files: bt601, bt709 or bt2020. Needs a new scan.",
+            x => arguments.Source.Matrix = x);
+
+        options.Add("source-range=",
+            "For wrongly tagged files: limited or full. Needs a new scan.",
+            x => arguments.Source.Range = x);
+
+        options.Add("tonemap=",
+            "HDR films: hable (default), mobius, reinhard, or bt2390 (needs FFmpeg with libplacebo). Needs a new scan.",
+            x => arguments.Source.ToneMap = x);
+
+        options.Add("peak=",
+            "HDR films: peak brightness in nits, if the file is wrong or silent. Not used by bt2390. Needs a new scan.",
+            x => arguments.RawPeak = x);
+
         options.Add("library=",
             "Make images for a whole folder of TV shows and films (Plex or Jellyfin style). "
             + "Uses --style, --size, --crop, --skip-credits, --trim-start/--trim-end (credits of every episode), --out (a folder). "
@@ -231,6 +256,15 @@ This parameter can be set multiple times.",
             arguments.Styles = StyleCatalog.Parse(arguments.RawStyles ?? "");
         }
         catch (ArgumentException ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}\n");
+            return;
+        }
+        try
+        {
+            ApplyColour(arguments);
+        }
+        catch (Exception ex) when (ex is ParameterValidationException || ex is IOException || ex is UnauthorizedAccessException)
         {
             Console.WriteLine($"Error: {ex.Message}\n");
             return;
@@ -374,6 +408,36 @@ This parameter can be set multiple times.",
         }
     }
 
+    private static void ApplyColour(RawArguments arguments)
+    {
+        if (arguments.RawPeak != null)
+        {
+            arguments.Source.PeakNits = int.TryParse(arguments.RawPeak, out var nits) ? nits
+                : throw new ParameterValidationException("Invalid peak brightness.");
+        }
+        var checkedSource = new AnalysisSettings();
+        checkedSource.UseSource(arguments.Source);
+        arguments.Source = checkedSource;
+
+        if (arguments.RawColour != null)
+            arguments.Colour = new ColourPresets().Resolve(arguments.RawColour).OrNull();
+
+        // Colour and source choices only exist for what is drawn from a scan.
+        var sourceChanged = arguments.Source.Describe() != new AnalysisSettings().Describe();
+        if ((arguments.Colour != null || sourceChanged) && !arguments.Styles.Any() && !arguments.Gallery
+            && !arguments.Poster && !arguments.Compare && arguments.Library == null)
+        {
+            if (arguments.NormalSpecified || arguments.GenerateNormalSmoothed || arguments.GenerateLegacy || arguments.GenerateLegacySmoothed)
+                Console.WriteLine("Note: --colour and source overrides do not change the standard and legacy versions.");
+            arguments.Styles = StyleCatalog.Parse("columns");
+        }
+        if (arguments.Colour?.From is { } from && from != ColourFrom.Average
+            && !arguments.Styles.Any(x => x.Name == "smooth" || x.Name == "shots"))
+        {
+            Console.WriteLine("Note: 'from' only changes the smooth and shots styles.");
+        }
+    }
+
     private static GalleryLook LookFrom(RawArguments arguments)
     {
         int Side(string value, int fallback) =>
@@ -388,7 +452,10 @@ This parameter can be set multiple times.",
         if (height == 0)
             height = OutputSize.Paired(width, 0.8, sideIsWidth: true);
         OutputSize.Custom(width.ToString(), height.ToString());
-        return new GalleryLook { Width = width, Height = height, Dark = arguments.Dark, Labels = arguments.Labels };
+        return new GalleryLook
+        {
+            Width = width, Height = height, Dark = arguments.Dark, Labels = arguments.Labels, Colour = arguments.Colour,
+        };
     }
 
     private PosterFilm ReadFilm(RawArguments arguments, string input)
@@ -428,13 +495,24 @@ This parameter can be set multiple times.",
             : GalleryComposer.Strips(
                 new[] { new SheetRow { Title = film.Title, Load = () => film } }, style, LookBarWidth(arguments),
                 new GalleryText { Title = name, Side = arguments.Subtitle, Year = arguments.Year }, look);
-        Save(bitmap, outputPath, arguments.Dpi);
+        Save(bitmap, outputPath, arguments, look.Layers);
         Console.WriteLine($"File '{outputPath}' saved successfully!");
     }
 
     private static int LookBarWidth(RawArguments arguments) =>
         int.TryParse(arguments.RawBarWidth, out var result) && result > 0 ? result
         : throw new ParameterValidationException("Invalid bar width.");
+
+    /// <summary>A poster or picture drawn from a scan, with its colour settings.</summary>
+    private static void Save(
+        Bitmap bitmap, string path, RawArguments arguments, IEnumerable<(Rectangle Area, PixelImage Picture)> layers = null)
+    {
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        if (arguments.Colour == null && extension != ".tif" && extension != ".tiff")
+            Save(bitmap, path, arguments.Dpi);
+        else
+            ImageWriter.Save(bitmap, path, arguments.Colour, arguments.Dpi, layers);
+    }
 
     private static void Save(Bitmap bitmap, string path, int? dpi)
     {
@@ -561,6 +639,7 @@ This parameter can be set multiple times.",
             RemoveBlackBars = parameters.RemoveBlackBars,
             KeyframesOnly = parameters.KeyframesOnly,
         };
+        settings.UseSource(arguments.Source);
         if (arguments.RawSamples != null)
         {
             if (!int.TryParse(arguments.RawSamples, out var samples) || samples < 1 || samples > 100000)
@@ -688,6 +767,8 @@ This parameter can be set multiple times.",
             KeyframesOnly = arguments.Fast,
             SkipCredits = arguments.SkipCredits,
             RemoveRepeats = arguments.RemoveRepeats,
+            Colour = arguments.Colour,
+            Source = arguments.Source,
             Gallery = arguments.Gallery,
             Dark = arguments.Dark,
             Labels = arguments.Labels,
@@ -786,16 +867,17 @@ This parameter can be set multiple times.",
             }
         }
 
+        var look = arguments.Gallery ? LookFrom(arguments) : null;
         using var bitmap = arguments.Gallery
-            ? GalleryPoster(arguments, films, style)
+            ? GalleryPoster(arguments, films, style, look)
             : arguments.Compare
-            ? PosterComposer.Compare(films[0], films[1], style, width, height, barWidth)
-            : PosterComposer.Poster(films, style, width, height, barWidth, arguments.Heading);
-        Save(bitmap, outputPath, arguments.Dpi);
+            ? PosterComposer.Compare(films[0], films[1], style, width, height, barWidth, arguments.Colour)
+            : PosterComposer.Poster(films, style, width, height, barWidth, arguments.Heading, arguments.Colour);
+        Save(bitmap, outputPath, arguments, look?.Layers);
         Console.WriteLine($"File '{outputPath}' saved successfully!");
     }
 
-    private static Bitmap GalleryPoster(RawArguments arguments, List<PosterFilm> films, IAnalysisRenderer style)
+    private static Bitmap GalleryPoster(RawArguments arguments, List<PosterFilm> films, IAnalysisRenderer style, GalleryLook look)
     {
         var episodes = films.All(x => Regex.IsMatch(x.Title, @"(?i)\bs\d{1,2}[ ._-]?e\d{1,3}"));
         var text = new GalleryText
@@ -810,7 +892,6 @@ This parameter can be set multiple times.",
             Title = style is DiscRenderer ? (i + 1).ToString("00") : film.Title,
             Load = () => film,
         }).ToList();
-        var look = LookFrom(arguments);
         look.Labels |= arguments.Compare;
         return style is DiscRenderer
             ? GalleryComposer.Discs(rows, text, look)
@@ -846,14 +927,16 @@ This parameter can be set multiple times.",
             BarWidth = parameters.BarWidth,
             Start = parameters.Range?.Start ?? 0,
             End = parameters.Range?.End,
+            Colour = arguments.Colour,
         };
 
         foreach (var (style, path) in outputs)
         {
             try
             {
-                using var bitmap = style.Render(analysis, renderSettings).ToBitmap();
-                Save(bitmap, path, arguments.Dpi);
+                var picture = style.Render(analysis, renderSettings);
+                using var bitmap = picture.ToBitmap();
+                Save(bitmap, path, arguments, new[] { (new Rectangle(0, 0, picture.Width, picture.Height), picture) });
                 Console.WriteLine($"File '{path}' saved successfully!");
             }
             catch (Exception ex)
@@ -899,6 +982,10 @@ class RawArguments
     public bool UseInputHeight { get; set; } = false;
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
+    public string RawColour { get; set; }
+    public ColourSettings Colour { get; set; }
+    public AnalysisSettings Source { get; set; } = new();
+    public string RawPeak { get; set; }
     public string RawLayout { get; set; }
     public string RawBackground { get; set; }
     public bool Gallery { get; set; }
