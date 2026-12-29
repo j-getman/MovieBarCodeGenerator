@@ -54,7 +54,7 @@ public class DiscRenderer : IAnalysisRenderer
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
         int width = settings.Width, height = settings.Height;
-        var image = new PixelImage(width, height);
+        var image = new PixelImage(width, height, settings.Colour);
         var half = Math.Min(width, height) / 2.0 * Fill;
         var spokes = (int)Math.Max(360, Math.Min(MaxSpokes, 2 * Math.PI * half));
         var columns = new Timeline(analysis, settings).AverageColumns(spokes);
@@ -66,6 +66,7 @@ public class DiscRenderer : IAnalysisRenderer
             linearBackground[c] = ColorSpaces.ToLinear(background[c]);
         }
 
+        var paper = image.Encode(linearBackground[0], linearBackground[1], linearBackground[2]);
         var colour = new double[3];
         var pixel = 1 / half;
         for (int y = 0; y < height; y++)
@@ -76,7 +77,7 @@ public class DiscRenderer : IAnalysisRenderer
                 var centre = Math.Sqrt(cx * cx + cy * cy);
                 if (centre > 1 + pixel || centre < Hole - pixel)
                 {
-                    image.Set(x, y, background[0], background[1], background[2]);
+                    image.Set(x, y, paper);
                     continue;
                 }
 
@@ -105,7 +106,7 @@ public class DiscRenderer : IAnalysisRenderer
                 }
 
                 var count = sub * sub;
-                image.Set(x, y, ColorSpaces.ToSrgb(colour[0] / count), ColorSpaces.ToSrgb(colour[1] / count), ColorSpaces.ToSrgb(colour[2] / count));
+                image.Set(x, y, image.Encode(colour[0] / count, colour[1] / count, colour[2] / count));
             }
         }
         return image;

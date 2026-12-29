@@ -1,4 +1,4 @@
-//Copyright 2026 MovieBarCodeGenerator contributors
+﻿//Copyright 2026 MovieBarCodeGenerator contributors
 
 //This file is part of MovieBarCodeGenerator.
 
@@ -17,6 +17,7 @@
 
 
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -55,7 +56,8 @@ public static class PosterComposer
     private static readonly Color Ink = Color.FromArgb(232, 232, 232);
 
     /// <summary>One titled barcode per film, stacked; round styles are laid out in a grid.</summary>
-    public static Bitmap Poster(IReadOnlyList<PosterFilm> films, IAnalysisRenderer style, int width, int height, int barWidth, string heading)
+    public static Bitmap Poster(IReadOnlyList<PosterFilm> films, IAnalysisRenderer style, int width, int height, int barWidth, string heading,
+        ColourSettings colour = null)
     {
         if (films.Count == 0)
             throw new ArgumentException("No film.");
@@ -80,14 +82,15 @@ public static class PosterComposer
         {
             var x = margin + (i % columns) * (cellWidth + margin);
             var y = headingHeight + margin + (i / columns) * (cellHeight + margin);
-            DrawFilm(graphics, films[i], style, new Rectangle(x, y, cellWidth, pictureHeight), barWidth);
+            DrawFilm(graphics, films[i], style, new Rectangle(x, y, cellWidth, pictureHeight), barWidth, colour);
             DrawText(graphics, films[i].Title, new Rectangle(x, y + pictureHeight, cellWidth, titleHeight), StringAlignment.Near);
         }
         return bitmap;
     }
 
     /// <summary>Two films of equal height with their titles in a band between them.</summary>
-    public static Bitmap Compare(PosterFilm first, PosterFilm second, IAnalysisRenderer style, int width, int height, int barWidth)
+    public static Bitmap Compare(PosterFilm first, PosterFilm second, IAnalysisRenderer style, int width, int height, int barWidth,
+        ColourSettings colour = null)
     {
         var band = Math.Max(20, height / 10);
         var half = (height - band) / 2;
@@ -95,8 +98,8 @@ public static class PosterComposer
 
         var bitmap = new Bitmap(width, height);
         using var graphics = CreateGraphics(bitmap);
-        DrawFilm(graphics, first, style, new Rectangle(0, 0, width, half), barWidth);
-        DrawFilm(graphics, second, style, new Rectangle(0, height - half, width, half), barWidth);
+        DrawFilm(graphics, first, style, new Rectangle(0, 0, width, half), barWidth, colour);
+        DrawFilm(graphics, second, style, new Rectangle(0, height - half, width, half), barWidth, colour);
         var lineHeight = (height - 2 * half) / 2;
         DrawText(graphics, first.Title, new Rectangle(0, half, width, lineHeight), StringAlignment.Center);
         DrawText(graphics, second.Title, new Rectangle(0, half + lineHeight, width, lineHeight), StringAlignment.Center);
@@ -120,7 +123,7 @@ public static class PosterComposer
     /// <param name="proportional">Strips as long as their film; otherwise all the same width.</param>
     public static Bitmap Sheet(
         IReadOnlyList<SheetSection> sections, IAnalysisRenderer style, int width, int? height, int barWidth,
-        string heading, bool proportional, CancellationToken cancellationToken = default)
+        string heading, bool proportional, CancellationToken cancellationToken = default, ColourSettings colour = null)
     {
         var all = sections.SelectMany(x => x.Rows).ToList();
         if (all.Count == 0)
@@ -203,7 +206,7 @@ public static class PosterComposer
                         }
                         else
                         {
-                            DrawFilm(graphics, film, style, area, barWidth);
+                            DrawFilm(graphics, film, style, area, barWidth, colour);
                         }
                         DrawText(graphics, title, new Rectangle(x, (int)top + pictureHeight, cellWidth, titleHeight), StringAlignment.Near);
                     }
@@ -251,7 +254,7 @@ public static class PosterComposer
         return graphics;
     }
 
-    private static void DrawFilm(Graphics graphics, PosterFilm film, IAnalysisRenderer style, Rectangle area, int barWidth)
+    private static void DrawFilm(Graphics graphics, PosterFilm film, IAnalysisRenderer style, Rectangle area, int barWidth, ColourSettings colour)
     {
         var settings = new RenderSettings
         {
@@ -261,6 +264,7 @@ public static class PosterComposer
             Start = film.Range?.Start ?? 0,
             End = film.Range?.End,
             Background = Paper,
+            Colour = colour,
         };
         using var picture = style.Render(film.Analysis, settings).ToBitmap();
         graphics.DrawImage(picture, area);

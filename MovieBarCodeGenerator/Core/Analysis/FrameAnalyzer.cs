@@ -62,7 +62,7 @@ public class FrameAnalyzer
         analysis.ThumbnailWidth = aspect >= 1 ? ThumbnailLongSide : Math.Max(2, (int)Math.Round(ThumbnailLongSide * aspect));
         analysis.ThumbnailHeight = Math.Max(2, (int)Math.Round(analysis.ThumbnailWidth / aspect));
 
-        var args = BuildArguments(inputPath, count / duration, duration, crop, settings.KeyframesOnly, mediaInfo.IsHDR);
+        var args = BuildArguments(inputPath, count / duration, duration, crop, settings, mediaInfo.IsHDR);
         log?.Invoke($"FFmpeg arguments: {args}");
 
         byte[] previousFrame = null;
@@ -97,8 +97,9 @@ public class FrameAnalyzer
         return analysis;
     }
 
-    private static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, bool keyframesOnly, bool isHdr)
+    internal static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, AnalysisSettings settings, bool isHdr)
     {
+        var keyframesOnly = settings.KeyframesOnly;
         // One output frame holds the squeezed picture and, glued to its right, the centre slit.
         var cropFilter = crop == null ? "" : crop.ToFilter() + ",";
         var padding = keyframesOnly ? FfmpegWrapper.KeyframePadding(duration) + "," : "";
@@ -106,14 +107,39 @@ public class FrameAnalyzer
         // Tone mapping comes before the split: hstack loses the colour tags zscale needs.
         // HDR pictures are narrowed first, which makes the slit slightly wider than one source pixel
         // but tone maps far fewer pixels.
-        var toneMapping = isHdr ? "scale='min(iw,1024)':ih:flags=area," + FfmpegWrapper.HdrToSdrFilter + "," : "";
-        var graph = $"[0:V:0]{padding}fps={fps.ToInvariantString()},{cropFilter}{toneMapping}split=2[p][s];"
+        var toneMapping = isHdr ? "scale='min(iw,1024)':ih:flags=area," + ToneMapping(settings) + "," : "";
+        // Relabel wrongly tagged files before anything converts them.
+        var relabel = Relabel(settings);
+        var graph = $"[0:V:0]{relabel}{padding}fps={fps.ToInvariantString()},{cropFilter}{toneMapping}split=2[p][s];"
             + $"[p]scale={SqueezedWidth}:{MovieAnalysis.Rows}:flags=area[p1];"
             + $"[s]crop={SlitWidth}:ih,scale={SlitWidth}:{MovieAnalysis.Rows}:flags=area[s1];"
             + "[p1][s1]hstack,format=rgb24[out]";
 
         return $"-nostdin -hide_banner -nostats -loglevel error {skip}-i {ProcessArguments.Quote(inputPath)}"
             + $" -filter_complex {ProcessArguments.Quote(graph)} -map [out] -f rawvideo -pix_fmt rgb24 -";
+    }
+
+    private static string Relabel(AnalysisSettings settings)
+    {
+        var parts = new List<string>();
+        if (settings.Matrix != null)
+            parts.Add("colorspace=" + (settings.Matrix == "bt601" ? "smpte170m" : settings.Matrix == "bt2020" ? "bt2020nc" : "bt709"));
+        if (settings.Range != null)
+            parts.Add("range=" + (settings.Range == "full" ? "pc" : "tv"));
+        return parts.Count == 0 ? "" : "setparams=" + string.Join(":", parts) + ",";
+    }
+
+    private static string ToneMapping(AnalysisSettings settings)
+    {
+        if (settings.ToneMap == "bt2390")
+        {
+            // Needs an FFmpeg with libplacebo and a graphics device; it reads the peak from the file.
+            return "libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p";
+        }
+        var curve = "tonemap=tonemap=" + (settings.ToneMap ?? "hable");
+        if (settings.PeakNits != null)
+            curve += ":peak=" + (settings.PeakNits.Value / 100.0).ToInvariantString();
+        return FfmpegWrapper.HdrToSdrFilter.Replace("tonemap=tonemap=hable", curve);
     }
 
     private static bool SameBytes(byte[] a, byte[] b)

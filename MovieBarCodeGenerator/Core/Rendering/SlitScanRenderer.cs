@@ -31,7 +31,7 @@ public class SlitScanRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
-        var image = new PixelImage(settings.Width, settings.Height);
+        var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var timeline = new Timeline(analysis, settings);
         for (int x = 0; x < settings.Width; x++)
         {
@@ -40,7 +40,7 @@ public class SlitScanRenderer : IAnalysisRenderer
             for (int y = 0; y < settings.Height; y++)
             {
                 var row = (int)((long)y * MovieAnalysis.Rows / settings.Height) * 3;
-                image.Set(x, y, slit[row], slit[row + 1], slit[row + 2]);
+                image.Set(x, y, image.Film(slit[row], slit[row + 1], slit[row + 2]));
             }
         }
         return image;

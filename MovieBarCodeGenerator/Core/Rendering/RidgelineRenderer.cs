@@ -125,10 +125,10 @@ public class RidgelineRenderer : IAnalysisRenderer
             }
         }
 
-        var image = new PixelImage(width, height);
-        for (int p = 0; p < canvas.Length; p++)
+        var image = new PixelImage(width, height, settings.Colour);
+        for (int p = 0; p < canvas.Length; p += 3)
         {
-            image.Pixels[p] = ColorSpaces.ToSrgb(canvas[p]);
+            image.Set(p / 3 % width, p / 3 / width, image.Encode(canvas[p], canvas[p + 1], canvas[p + 2]));
         }
         return image;
     }

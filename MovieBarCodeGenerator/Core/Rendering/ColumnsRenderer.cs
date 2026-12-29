@@ -37,47 +37,55 @@ public class ColumnsRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
-        var image = new PixelImage(settings.Width, settings.Height);
+        var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var barCount = Math.Max(1, (int)Math.Round((double)settings.Width / settings.BarWidth));
-        var columns = new Timeline(analysis, settings).AverageColumns(barCount);
+        var timeline = new Timeline(analysis, settings);
+        var picks = _smoothed && timeline.PicksColours;
+        var columns = picks ? null : timeline.AverageColumns(barCount);
 
-        var bar = new byte[settings.Height * 3];
+        var bar = new Colored[settings.Height];
         var drawn = -1;
         for (int x = 0; x < settings.Width; x++)
         {
             var index = Math.Min(barCount - 1, x / settings.BarWidth);
             if (index != drawn)
             {
-                Fill(bar, columns[index], settings.Height);
+                if (picks)
+                {
+                    var one = timeline.OneColour(index, barCount);
+                    var colour = image.Encode(one[0], one[1], one[2]);
+                    for (int y = 0; y < bar.Length; y++)
+                        bar[y] = colour;
+                }
+                else
+                {
+                    Fill(image, bar, columns[index]);
+                }
                 drawn = index;
             }
             for (int y = 0; y < settings.Height; y++)
             {
-                image.Set(x, y, bar[y * 3], bar[y * 3 + 1], bar[y * 3 + 2]);
+                image.Set(x, y, bar[y]);
             }
         }
         return image;
     }
 
-    private void Fill(byte[] bar, float[] column, int height)
+    private void Fill(PixelImage image, Colored[] bar, float[] column)
     {
-        for (int c = 0; c < 3; c++)
+        var height = bar.Length;
+        if (_smoothed)
         {
-            double mean = 0;
-            if (_smoothed)
-            {
-                for (int y = 0; y < MovieAnalysis.Rows; y++)
-                {
-                    mean += column[y * 3 + c];
-                }
-                mean /= MovieAnalysis.Rows;
-            }
-
+            var mean = new double[3];
+            for (int k = 0; k < column.Length; k++)
+                mean[k % 3] += column[k];
+            var colour = image.Encode(mean[0] / MovieAnalysis.Rows, mean[1] / MovieAnalysis.Rows, mean[2] / MovieAnalysis.Rows);
             for (int y = 0; y < height; y++)
-            {
-                bar[y * 3 + c] = ColorSpaces.ToSrgb(_smoothed ? mean : Sample(column, c, y, height));
-            }
+                bar[y] = colour;
+            return;
         }
+        for (int y = 0; y < height; y++)
+            bar[y] = image.Encode(Sample(column, 0, y, height), Sample(column, 1, y, height), Sample(column, 2, y, height));
     }
 
     /// <summary>Value of one channel of a column resized to <paramref name="height"/> rows.</summary>

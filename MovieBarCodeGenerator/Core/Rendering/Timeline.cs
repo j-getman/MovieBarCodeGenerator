@@ -16,6 +16,7 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 
 namespace MovieBarCodeGenerator.Core.Rendering;
 
@@ -29,9 +30,12 @@ public class Timeline
     public double Start { get; }
     public double End { get; }
 
+    private readonly ColourSettings _colour;
+
     public Timeline(MovieAnalysis analysis, RenderSettings settings)
     {
         _analysis = analysis;
+        _colour = settings.Colour;
         Start = Math.Max(0, settings.Start);
         End = Math.Min(analysis.Duration, settings.End ?? analysis.Duration);
         if (End <= Start)
@@ -70,9 +74,64 @@ public class Timeline
     }
 
     /// <summary>
-    /// The average column of each slice: [slice][row * 3 + channel], linear light 0..1.
+    /// The average column of each slice: [slice][row * 3 + channel], linear light 0..1, with the colour
+    /// adjustments (which may leave that range for wider output spaces).
     /// </summary>
     public float[][] AverageColumns(int count)
+    {
+        var columns = _colour == null || _colour.Mix == MixSpace.Linear ? LinearColumns(count) : MixedColumns(count);
+        if (_colour != null && _colour.Adjusts)
+        {
+            foreach (var column in columns)
+                Adjust(column);
+        }
+        return columns;
+    }
+
+    /// <summary>Whether the styles that show one colour per moment need <see cref="OneColour"/>.</summary>
+    public bool PicksColours => _colour != null && (_colour.From != ColourFrom.Average || _colour.Mix != MixSpace.Linear);
+
+    /// <summary>The one colour of slice i out of count, linear, with the adjustments.</summary>
+    public double[] OneColour(int i, int count)
+    {
+        GetSlice(i, count, out var first, out var last);
+        var colour = SliceColours.One(_analysis, first, last, _colour.From, _colour.Mix);
+        if (_colour.Adjusts)
+            Grade.Apply(_colour, ref colour[0], ref colour[1], ref colour[2]);
+        return colour;
+    }
+
+    private void Adjust(float[] column)
+    {
+        float lastRed = float.NaN, lastGreen = 0, lastBlue = 0;
+        double r = 0, g = 0, b = 0;
+        for (int k = 0; k < column.Length; k += 3)
+        {
+            // Neighbouring rows are often equal: adjust each run once.
+            if (column[k] != lastRed || column[k + 1] != lastGreen || column[k + 2] != lastBlue)
+            {
+                (lastRed, lastGreen, lastBlue) = (column[k], column[k + 1], column[k + 2]);
+                (r, g, b) = (lastRed, lastGreen, lastBlue);
+                Grade.Apply(_colour, ref r, ref g, ref b);
+            }
+            column[k] = (float)r;
+            column[k + 1] = (float)g;
+            column[k + 2] = (float)b;
+        }
+    }
+
+    private float[][] MixedColumns(int count)
+    {
+        var result = new float[count][];
+        for (int i = 0; i < count; i++)
+        {
+            GetSlice(i, count, out var first, out var last);
+            result[i] = SliceColours.Column(_analysis, first, last, _colour.Mix);
+        }
+        return result;
+    }
+
+    private float[][] LinearColumns(int count)
     {
         var result = new float[count][];
         for (int i = 0; i < count; i++)

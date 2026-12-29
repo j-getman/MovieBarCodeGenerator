@@ -16,6 +16,7 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 
 namespace MovieBarCodeGenerator.Core.Rendering;
 
@@ -47,4 +48,6 @@ public class RenderSettings
     public double? End { get; set; }
     /// <summary>What shows around round pictures that have no dark ground of their own.</summary>
     public System.Drawing.Color Background { get; set; } = System.Drawing.Color.White;
+    /// <summary>Null to change nothing; see <see cref="ColourSettings.OrNull"/>.</summary>
+    public ColourSettings Colour { get; set; }
 }

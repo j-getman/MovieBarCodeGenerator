@@ -64,6 +64,11 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="Core\Colour\SliceColours.cs" />
+    <Compile Include="Core\Colour\ImageWriter.cs" />
+    <Compile Include="Core\Colour\IccProfile.cs" />
+    <Compile Include="Core\Colour\ColourSettings.cs" />
+    <Compile Include="Core\Colour\ColourMath.cs" />
     <Compile Include="GUI\SizePicker.cs" />
     <Compile Include="Core\Library\PosterText.cs" />
     <Compile Include="Core\Analysis\RepeatFinder.cs" />

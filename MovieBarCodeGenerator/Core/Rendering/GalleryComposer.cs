@@ -17,6 +17,7 @@
 
 
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -34,9 +35,25 @@ public class GalleryLook
     /// <summary>Write each row's title under it.</summary>
     public bool Labels { get; set; }
 
-    public Color Paper => Dark ? Color.FromArgb(12, 12, 12) : Color.White;
-    public Color Ink => Dark ? Color.FromArgb(240, 240, 240) : Color.FromArgb(17, 17, 17);
-    public Color Grey => Dark ? Color.FromArgb(150, 150, 150) : Color.FromArgb(120, 120, 120);
+    /// <summary>Applied to the films and swatches; paper and ink only move to the output space.</summary>
+    public ColourSettings Colour { get; set; }
+    /// <summary>Filled while drawing with 16 bit colour: what to save at full precision.</summary>
+    public List<(Rectangle Area, PixelImage Picture)> Layers { get; } = new();
+
+    public Color Paper => Stored(Dark ? Color.FromArgb(12, 12, 12) : Color.White);
+    public Color Ink => Stored(Dark ? Color.FromArgb(240, 240, 240) : Color.FromArgb(17, 17, 17));
+    public Color Grey => Stored(Dark ? Color.FromArgb(150, 150, 150) : Color.FromArgb(120, 120, 120));
+    /// <summary>The paper as the renderers take it, in sRGB.</summary>
+    internal Color PaperSource => Dark ? Color.FromArgb(12, 12, 12) : Color.White;
+
+    private Color Stored(Color srgb)
+    {
+        if (Colour == null || Colour.Space == OutputSpace.Srgb)
+            return srgb;
+        var c = new PixelImage(1, 1, Colour).Encode(
+            ColorSpaces.ToLinear(srgb.R), ColorSpaces.ToLinear(srgb.G), ColorSpaces.ToLinear(srgb.B));
+        return Color.FromArgb(c.R, c.G, c.B);
+    }
 }
 
 /// <summary>The words around the pictures. Empty ones are left out.</summary>
@@ -258,8 +275,10 @@ public static class GalleryComposer
         Write(graphics, (text.Title ?? "").ToUpperInvariant(), GalleryFonts.Bold, 50 * unit, look.Ink, margin, 190 * unit, room, StringAlignment.Near, 3 * unit);
 
         var x = margin;
-        foreach (var colour in facts.Palette.Pick(6))
+        foreach (var picked in facts.Palette.Pick(6))
         {
+            var c = new PixelImage(1, 1, look.Colour).Film(picked.R, picked.G, picked.B);
+            var colour = Color.FromArgb(c.R, c.G, c.B);
             using var brush = new SolidBrush(colour);
             graphics.FillRectangle(brush, x, height - 180 * unit, 46 * unit, 45 * unit);
             x += 46 * unit;
@@ -296,10 +315,14 @@ public static class GalleryComposer
             BarWidth = barWidth,
             Start = film.Range?.Start ?? 0,
             End = film.Range?.End,
-            Background = look.Paper,
+            Background = look.PaperSource,
+            Colour = look.Colour,
         };
-        using var picture = style.Render(film.Analysis, settings).ToBitmap();
+        var pixels = style.Render(film.Analysis, settings);
+        using var picture = pixels.ToBitmap();
         graphics.DrawImage(picture, area);
+        if (pixels.Deep != null)
+            look.Layers.Add((area, pixels));
     }
 
     // Text is drawn as outlines, letter by letter, for exact spacing at any size.

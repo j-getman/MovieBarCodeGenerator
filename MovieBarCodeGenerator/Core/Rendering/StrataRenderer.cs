@@ -16,6 +16,7 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 
 namespace MovieBarCodeGenerator.Core.Rendering;
 
@@ -31,11 +32,12 @@ public class StrataRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
-        var image = new PixelImage(settings.Width, settings.Height);
+        var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var timeline = new Timeline(analysis, settings);
         int width = analysis.ThumbnailWidth, height = analysis.ThumbnailHeight;
         var line = new double[width * 3];
-        var bytes = new byte[width * 3];
+        var colours = new Colored[width];
+        var mix = settings.Colour?.Mix ?? MixSpace.Linear;
 
         for (int y = 0; y < settings.Height; y++)
         {
@@ -44,19 +46,47 @@ public class StrataRenderer : IAnalysisRenderer
             for (int s = first; s < last; s++)
             {
                 var thumbnail = analysis.Samples[s].Thumbnail;
-                for (int k = 0; k < thumbnail.Length; k++)
+                if (mix == MixSpace.Linear)
                 {
-                    line[k % line.Length] += ColorSpaces.ToLinear(thumbnail[k]);
+                    for (int k = 0; k < thumbnail.Length; k++)
+                    {
+                        line[k % line.Length] += ColorSpaces.ToLinear(thumbnail[k]);
+                    }
+                    continue;
+                }
+                for (int k = 0; k < thumbnail.Length; k += 3)
+                {
+                    double a = thumbnail[k] / 255.0, b = thumbnail[k + 1] / 255.0, c = thumbnail[k + 2] / 255.0;
+                    if (mix == MixSpace.Oklab)
+                        ColorSpaces.ToOklab(ColorSpaces.ToLinear(thumbnail[k]), ColorSpaces.ToLinear(thumbnail[k + 1]),
+                            ColorSpaces.ToLinear(thumbnail[k + 2]), out a, out b, out c);
+                    var at = k % line.Length;
+                    line[at] += a;
+                    line[at + 1] += b;
+                    line[at + 2] += c;
                 }
             }
-            for (int k = 0; k < line.Length; k++)
+            for (int k = 0; k < width; k++)
             {
-                bytes[k] = ColorSpaces.ToSrgb(line[k] / (height * (last - first)));
+                var count = (double)height * (last - first);
+                double r = line[k * 3] / count, g = line[k * 3 + 1] / count, b = line[k * 3 + 2] / count;
+                if (mix == MixSpace.Srgb)
+                {
+                    r = RgbSpace.Srgb.Decode(r);
+                    g = RgbSpace.Srgb.Decode(g);
+                    b = RgbSpace.Srgb.Decode(b);
+                }
+                else if (mix == MixSpace.Oklab)
+                {
+                    ColorSpaces.FromOklab(r, g, b, out r, out g, out b);
+                }
+                if (settings.Colour?.Adjusts == true)
+                    Grade.Apply(settings.Colour, ref r, ref g, ref b);
+                colours[k] = image.Encode(r, g, b);
             }
             for (int x = 0; x < settings.Width; x++)
             {
-                var source = (int)((long)x * width / settings.Width) * 3;
-                image.Set(x, y, bytes[source], bytes[source + 1], bytes[source + 2]);
+                image.Set(x, y, colours[(int)((long)x * width / settings.Width)]);
             }
         }
         return image;

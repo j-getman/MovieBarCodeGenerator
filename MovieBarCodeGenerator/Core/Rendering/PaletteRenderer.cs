@@ -17,6 +17,7 @@
 
 using System.Collections.Generic;
 using MovieBarCodeGenerator.Core.Analysis;
+using MovieBarCodeGenerator.Core.Colour;
 
 namespace MovieBarCodeGenerator.Core.Rendering;
 
@@ -35,11 +36,11 @@ public class PaletteRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
-        var image = new PixelImage(settings.Width, settings.Height);
+        var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var timeline = new Timeline(analysis, settings);
         var barCount = Math.Max(1, Math.Min(MaxBars, (int)Math.Round((double)settings.Width / settings.BarWidth)));
 
-        var bar = new byte[settings.Height * 3];
+        var bar = new Colored[settings.Height];
         var drawn = -1;
         for (int x = 0; x < settings.Width; x++)
         {
@@ -47,12 +48,12 @@ public class PaletteRenderer : IAnalysisRenderer
             if (index != drawn)
             {
                 timeline.GetSlice(index, barCount, out var first, out var last);
-                FillBar(bar, Cluster(Pixels(analysis, first, last)), settings.Height);
+                FillBar(image, bar, Cluster(Pixels(analysis, first, last)), settings.Colour);
                 drawn = index;
             }
             for (int y = 0; y < settings.Height; y++)
             {
-                image.Set(x, y, bar[y * 3], bar[y * 3 + 1], bar[y * 3 + 2]);
+                image.Set(x, y, bar[y]);
             }
         }
         return image;
@@ -130,21 +131,23 @@ public class PaletteRenderer : IAnalysisRenderer
             .ToList();
     }
 
-    private static void FillBar(byte[] bar, List<(double[] Colour, double Share)> palette, int height)
+    private static void FillBar(PixelImage image, Colored[] bar, List<(double[] Colour, double Share)> palette, ColourSettings settings)
     {
+        var height = bar.Length;
         int y = 0;
         double total = 0;
         for (int k = 0; k < palette.Count; k++)
         {
             var colour = palette[k].Colour;
             ColorSpaces.FromOklab(colour[0], colour[1], colour[2], out var r, out var g, out var b);
+            if (settings?.Adjusts == true)
+                Grade.Apply(settings, ref r, ref g, ref b);
+            var encoded = image.Encode(r, g, b);
             total += palette[k].Share;
             var end = k == palette.Count - 1 ? height : (int)Math.Round(total * height);
             for (; y < end && y < height; y++)
             {
-                bar[y * 3] = ColorSpaces.ToSrgb(r);
-                bar[y * 3 + 1] = ColorSpaces.ToSrgb(g);
-                bar[y * 3 + 2] = ColorSpaces.ToSrgb(b);
+                bar[y] = encoded;
             }
         }
     }

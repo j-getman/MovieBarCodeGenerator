@@ -57,7 +57,7 @@ public class PolarRenderer : IAnalysisRenderer
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
         int width = settings.Width, height = settings.Height;
-        var image = new PixelImage(width, height);
+        var image = new PixelImage(width, height, settings.Colour);
         var half = HalfSize(width, height);
         var steps = _spiral ? SpiralSteps : Math.Max(2, (int)(half * (1 - RingHole)));
         var columns = new Timeline(analysis, settings).AverageColumns(steps);
@@ -87,7 +87,7 @@ public class PolarRenderer : IAnalysisRenderer
                         colour[2] += column[row + 2];
                     }
                 }
-                image.Set(x, y, ColorSpaces.ToSrgb(colour[0] / 4), ColorSpaces.ToSrgb(colour[1] / 4), ColorSpaces.ToSrgb(colour[2] / 4));
+                image.Set(x, y, image.Encode(colour[0] / 4, colour[1] / 4, colour[2] / 4));
             }
         }
         return image;

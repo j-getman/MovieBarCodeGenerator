@@ -61,6 +61,48 @@ public class AnalysisSettings
     /// <summary>Only decode keyframes: much faster, each sample shows the keyframe nearest to it.</summary>
     public bool KeyframesOnly { get; set; }
 
+    /// <summary>Overrides for wrongly tagged files: "bt601", "bt709" or "bt2020"; null to follow the file.</summary>
+    public string Matrix { get; set; }
+    /// <summary>"limited" or "full"; null to follow the file.</summary>
+    public string Range { get; set; }
+    /// <summary>For HDR films: "hable" (default), "mobius", "reinhard" or "bt2390".</summary>
+    public string ToneMap { get; set; }
+    /// <summary>Peak brightness of HDR films in nits; null to let FFmpeg read or assume it.</summary>
+    public int? PeakNits { get; set; }
+
+    public static readonly string[] Matrices = { "bt601", "bt709", "bt2020" };
+    public static readonly string[] Ranges = { "limited", "full" };
+    public static readonly string[] ToneMaps = { "hable", "mobius", "reinhard", "bt2390" };
+    public const int LowestPeak = 100, HighestPeak = 10000;
+
+    /// <summary>Take the source choices of other settings, after checking them.</summary>
+    public void UseSource(AnalysisSettings from)
+    {
+        if (from == null)
+            return;
+        string One(string value, string[] allowed, string name)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+            var result = value.Trim().ToLowerInvariant();
+            return allowed.Contains(result) ? result
+                : throw new ParameterValidationException($"{name} is one of: {string.Join(", ", allowed)}.");
+        }
+
+        Matrix = One(from.Matrix, Matrices, "The source matrix");
+        Range = One(from.Range, Ranges, "The source range");
+        ToneMap = One(from.ToneMap, ToneMaps, "The tone mapping");
+        if (ToneMap == "hable")
+            ToneMap = null;
+        if (from.PeakNits != null && (from.PeakNits < LowestPeak || from.PeakNits > HighestPeak))
+            throw new ParameterValidationException($"The peak brightness is from {LowestPeak} to {HighestPeak} nits.");
+        PeakNits = from.PeakNits;
+    }
+
+    private string DescribeSource() =>
+        (Matrix == null ? "" : "|matrix=" + Matrix) + (Range == null ? "" : "|range=" + Range)
+        + (ToneMap == null ? "" : "|tonemap=" + ToneMap) + (PeakNits == null ? "" : "|peak=" + PeakNits);
+
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
-    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}|hdr=1";
+    public virtual string Describe() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}|hdr=1" + DescribeSource();
 }
