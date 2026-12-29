@@ -16,12 +16,16 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
+using MovieBarCodeGenerator.Core;
+using MovieBarCodeGenerator.Core.Analysis;
 using MovieBarCodeGenerator.Core.Library;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace MovieBarCodeGenerator.Tests;
 
@@ -238,5 +242,109 @@ public class LibraryScanTests
             if (Directory.Exists(folder))
                 Directory.Delete(folder, recursive: true);
         }
+    }
+}
+
+/// <summary>A whole run on tiny generated clips. Skipped without ffmpeg.exe.</summary>
+[TestFixture]
+public class LibraryRunTests
+{
+    private string _folder;
+    private string _ffmpeg;
+    private string Media => Path.Combine(_folder, "media");
+
+    [SetUp]
+    public void SetUp()
+    {
+        _ffmpeg = Path.Combine(TestContext.CurrentContext.TestDirectory, "../../ffmpeg.exe");
+        if (!File.Exists(_ffmpeg))
+            Assert.Ignore("ffmpeg.exe is missing.");
+        _folder = Path.Combine(Path.GetTempPath(), "mbc-run-" + Guid.NewGuid().ToString("N"));
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        if (_folder != null && Directory.Exists(_folder))
+            Directory.Delete(_folder, recursive: true);
+    }
+
+    private void Clip(string relativePath, string colour)
+    {
+        var path = Path.Combine(Media, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        using var process = Process.Start(new ProcessStartInfo
+        {
+            FileName = _ffmpeg,
+            Arguments = $"-nostdin -loglevel error -y -f lavfi -i color={colour}:size=64x36:rate=8:duration=4 \"{path}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        Assert.IsTrue(process.WaitForExit(30000));
+    }
+
+    private LibrarySummary Run(Action<LibraryOptions> change = null)
+    {
+        var plan = FolderWalker.Scan(Media);
+        var options = new LibraryOptions { OutputFolder = Path.Combine(_folder, "out"), SampleCount = 8, Width = 200, Height = null };
+        change?.Invoke(options);
+        var runner = new LibraryRunner(new FfmpegWrapper(_ffmpeg), new AnalysisCache(Path.Combine(_folder, "cache")));
+        return runner.Run(plan, options, CancellationToken.None);
+    }
+
+    private string[] Snapshot() => Directory.GetFiles(Media, "*", SearchOption.AllDirectories)
+        .Select(x => $"{x}|{new FileInfo(x).Length}|{File.GetLastWriteTimeUtc(x).Ticks}").OrderBy(x => x).ToArray();
+
+    [Test]
+    public void New_episodes_are_added_without_reading_the_others_again_and_a_damaged_file_does_not_stop_the_run()
+    {
+        Clip("Show/Season 01/Show - S01E01.mkv", "red");
+        File.WriteAllText(Path.Combine(Media, "Show/Season 01/Show - S01E02.mkv"), "not a video");
+        var before = Snapshot();
+
+        var first = Run();
+
+        Assert.AreEqual(1, first.Analysed);
+        Assert.AreEqual(1, first.Failures.Count);
+        // One strip, the season sheet and the show poster.
+        Assert.AreEqual(3, first.Written);
+        CollectionAssert.AreEqual(before, Snapshot(), "the media folder is never changed");
+
+        Clip("Show/Season 01/Show - S01E03.mkv", "blue");
+        var second = Run();
+
+        Assert.AreEqual(1, second.FromCache);
+        Assert.AreEqual(1, second.Analysed);
+        // The new strip, and the sheet and poster which gained a row. The first strip is left.
+        Assert.AreEqual(3, second.Written);
+        Assert.AreEqual(1, second.Unchanged);
+    }
+
+    [Test]
+    public void A_moved_library_is_not_read_again_and_files_of_others_are_kept()
+    {
+        Clip("Films/One (2001).mkv", "green");
+        Run();
+        var moved = Path.Combine(_folder, "moved");
+        Directory.Move(Media, moved);
+        Directory.CreateDirectory(Media);
+        Directory.Move(Path.Combine(moved, "Films"), Path.Combine(Media, "Elsewhere"));
+        var strip = Directory.GetFiles(Path.Combine(_folder, "out"), "*.png", SearchOption.AllDirectories).Single();
+        File.WriteAllText(strip, "my own file");
+
+        var again = Run();
+
+        Assert.AreEqual(1, again.FromCache);
+        Assert.AreEqual(0, again.Written);
+        Assert.AreEqual(1, again.Warnings.Count);
+        Assert.AreEqual("my own file", File.ReadAllText(strip));
+    }
+
+    [Test]
+    public void Writing_inside_the_library_is_refused()
+    {
+        Clip("a.mkv", "white");
+
+        Assert.Throws<ParameterValidationException>(() => Run(x => x.OutputFolder = Path.Combine(Media, "barcodes")));
     }
 }
