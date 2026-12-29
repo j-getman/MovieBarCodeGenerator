@@ -56,6 +56,36 @@ public class AnalysisCache
         return Path.Combine(Directory, name + ".mbca");
     }
 
+    // The same name, size and date in another folder is taken to be the same film moved.
+    private string IdentityPath(string inputPath, AnalysisSettings settings)
+    {
+        var file = new FileInfo(inputPath);
+        var key = $"{FormatVersion}|{file.Name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{settings.Describe()}";
+        using var sha = SHA256.Create();
+        var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
+        return Path.Combine(Directory, BitConverter.ToString(hash, 0, 16).Replace("-", "").ToLowerInvariant() + ".same");
+    }
+
+    /// <summary>Note which analysis belongs to this file, wherever it is moved to.</summary>
+    public void Remember(string cachePath, string inputPath, AnalysisSettings settings) =>
+        File.WriteAllText(IdentityPath(inputPath, settings), Path.GetFileName(cachePath));
+
+    /// <returns>The analysis of the same file under another path, or null.</returns>
+    public MovieAnalysis TryLoadMoved(string inputPath, AnalysisSettings settings)
+    {
+        try
+        {
+            var identity = IdentityPath(inputPath, settings);
+            if (!File.Exists(identity))
+                return null;
+            return TryLoad(Path.Combine(Directory, Path.GetFileName(File.ReadAllText(identity).Trim())));
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public void Save(string cachePath, MovieAnalysis analysis)
     {
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(cachePath));

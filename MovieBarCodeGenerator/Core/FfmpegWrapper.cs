@@ -35,6 +35,15 @@ public class FfmpegWrapper
     // https://web.archive.org/web/20190722004804/https://stevens.li/guides/video/converting-hdr-to-sdr-with-ffmpeg/
     internal const string HdrToSdrFilter = "zscale=transfer=linear:npl=100,format=gbrpf32le,zscale=primaries=bt709,tonemap=tonemap=hable,zscale=transfer=bt709:matrix=bt709:range=tv,format=yuv420p";
 
+    /// <summary>Priority of the FFmpeg processes; null leaves it alone.</summary>
+    public ProcessPriorityClass? Priority { get; set; }
+
+    /// <summary>
+    /// Give up when FFmpeg is silent for this long, as on a network share that stopped answering.
+    /// Null (the default) waits for ever.
+    /// </summary>
+    public TimeSpan? StallTimeout { get; set; }
+
     public FfmpegWrapper(string ffmpegExecutablePath)
     {
         FfmpegExecutablePath = ffmpegExecutablePath;
@@ -58,6 +67,17 @@ public class FfmpegWrapper
                 UseShellExecute = false,
                 CreateNoWindow = true,
             });
+            if (Priority != null)
+            {
+                try
+                {
+                    process.PriorityClass = Priority.Value;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+                {
+                    // It may have finished already. The priority is only a courtesy.
+                }
+            }
             return process;
         }
         catch (Exception ex)
@@ -77,6 +97,9 @@ public class FfmpegWrapper
             // The call may fail if the process already exited, and we don't want to crash for that...
         }
     }
+
+    private IOException StallError() => new(
+        $"FFmpeg returned nothing for {StallTimeout.Value.TotalMinutes:0.#} minutes: is the drive or network share still answering?");
 
     /// <summary>
     /// Run FFmpeg and return its standard output cut into frames of <paramref name="frameSize"/> bytes.
@@ -102,17 +125,25 @@ public class FfmpegWrapper
         try
         {
             using var registration = cancellationToken.Register(() => TryKill(process));
+            var stalled = false;
+            using var watchdog = new System.Threading.Timer(_ => { stalled = true; TryKill(process); });
+            void Watch(bool on) => watchdog.Change(on && StallTimeout != null ? StallTimeout.Value : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             var output = process.StandardOutput.BaseStream;
             var frame = new byte[frameSize];
             while (true)
             {
                 var filled = 0;
                 int read;
+                Watch(true);
                 while (filled < frameSize && (read = output.Read(frame, filled, frameSize - filled)) > 0)
                 {
                     filled += read;
+                    Watch(true);
                 }
+                Watch(false); // the time the caller takes does not count
                 cancellationToken.ThrowIfCancellationRequested();
+                if (stalled)
+                    throw StallError();
                 if (filled < frameSize)
                     break;
                 yield return frame;
@@ -152,7 +183,12 @@ public class FfmpegWrapper
 
         using (cancellationToken.Register(() => TryKill(process)))
         {
+            var stalled = false;
+            using var watchdog = StallTimeout == null ? null
+                : new System.Threading.Timer(_ => { stalled = true; TryKill(process); }, null, StallTimeout.Value, Timeout.InfiniteTimeSpan);
             var output = process.StandardError.ReadToEnd();
+            if (stalled)
+                throw StallError();
 
             foreach (var item in output.Split(new[] { '\n' }))
             {
@@ -173,7 +209,8 @@ public class FfmpegWrapper
                 }
                 else
                 {
-                    throw new FormatException("Could not parse media duration.");
+                    var reason = output.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x.Length > 0 && !x.StartsWith("At least one output"));
+                    throw new FormatException($"Could not parse media duration. FFmpeg says: {reason}");
                 }
             }
             {

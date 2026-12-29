@@ -1,4 +1,4 @@
-//Copyright 2026 MovieBarCodeGenerator contributors
+﻿//Copyright 2026 MovieBarCodeGenerator contributors
 
 //This file is part of MovieBarCodeGenerator.
 
@@ -50,13 +50,24 @@ public class AnalysisProvider
             return analysis;
         }
 
-        analysis = new FrameAnalyzer(_ffmpeg).Analyze(inputPath, settings, cancellationToken, progress, log);
+        if (cachePath != null)
+        {
+            analysis = _cache.TryLoadMoved(inputPath, settings);
+            if (analysis != null)
+            {
+                log?.Invoke("Using the analysis of this file made before it was moved.");
+                progress?.Report(1);
+            }
+        }
+
+                analysis ??= new FrameAnalyzer(_ffmpeg).Analyze(inputPath, settings, cancellationToken, progress, log);
 
         if (cachePath != null)
         {
             try
             {
                 _cache.Save(cachePath, analysis);
+                _cache.Remember(cachePath, inputPath, settings);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
