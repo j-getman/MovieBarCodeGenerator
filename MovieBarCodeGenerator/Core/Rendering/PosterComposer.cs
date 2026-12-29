@@ -109,8 +109,8 @@ public static class PosterComposer
     {
         public string Heading;
         public List<SheetRow> Rows;
-        /// <summary>A heading takes less room than a row of pictures.</summary>
-        public double Units => Heading == null ? 1 : 0.4;
+        /// <summary>Height as a share of a row of pictures.</summary>
+        public double Units = 1;
     }
 
     /// <summary>
@@ -127,7 +127,9 @@ public static class PosterComposer
             throw new ArgumentException("No film.");
 
         var round = style is PolarRenderer;
-        var perLine = round ? (int)Math.Ceiling(Math.Sqrt(sections.Max(x => x.Rows.Count))) : 1;
+        // Round pictures sit side by side: at least four to a line when a section has that many.
+        var largest = sections.Max(x => x.Rows.Count);
+        var perLine = round ? Math.Min(largest, Math.Max(4, (int)Math.Ceiling(Math.Sqrt(largest)))) : 1;
         var lines = new List<Line>();
         foreach (var section in sections)
         {
@@ -140,6 +142,10 @@ public static class PosterComposer
         var margin = Math.Max(4, width / 160);
         var headingHeight = string.IsNullOrEmpty(heading) ? 0 : Math.Max(24, width / 36);
         var usualPitch = round ? Math.Max(64, (width - margin) / perLine - margin + 24) : Math.Max(72, width / 16);
+
+        var tallestHeading = width / 30.0;
+        foreach (var line in lines.Where(x => x.Heading != null))
+            line.Units = height == null ? Math.Min(0.4, tallestHeading / usualPitch) : 0.4;
 
         // Flow the lines into columns, keeping a heading with the row after it.
         List<List<Line>> columns = null;
@@ -174,7 +180,7 @@ public static class PosterComposer
             {
                 if (line.Heading != null)
                 {
-                    DrawText(graphics, line.Heading, new Rectangle(left, (int)top, columnWidth, (int)(rowPitch * line.Units)), StringAlignment.Near);
+                    DrawText(graphics, line.Heading, new Rectangle(left, (int)top, columnWidth, (int)Math.Min(tallestHeading, rowPitch * line.Units)), StringAlignment.Near);
                 }
                 else
                 {
