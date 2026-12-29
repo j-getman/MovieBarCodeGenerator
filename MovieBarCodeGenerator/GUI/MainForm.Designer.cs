@@ -55,6 +55,7 @@
             this.progressBar1 = new System.Windows.Forms.ProgressBar();
             this.aboutButton = new System.Windows.Forms.Button();
             this.exploreButton = new System.Windows.Forms.Button();
+            this.libraryButton = new System.Windows.Forms.Button();
             this.toolTip1 = new System.Windows.Forms.ToolTip(this.components);
             this.logTextBox = new System.Windows.Forms.TextBox();
             this.generatorInfoBody = new System.Windows.Forms.TextBox();
@@ -319,9 +320,9 @@
             // 
             this.progressBar1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.progressBar1.Location = new System.Drawing.Point(130, 368);
+            this.progressBar1.Location = new System.Drawing.Point(211, 368);
             this.progressBar1.Name = "progressBar1";
-            this.progressBar1.Size = new System.Drawing.Size(381, 23);
+            this.progressBar1.Size = new System.Drawing.Size(300, 23);
             this.progressBar1.Step = 1;
             this.progressBar1.TabIndex = 6;
             // 
@@ -351,6 +352,17 @@
             this.toolTip1.SetToolTip(this.exploreButton, "Scan the input video once, then preview styles and sizes.");
             this.exploreButton.UseVisualStyleBackColor = true;
             this.exploreButton.Click += new System.EventHandler(this.exploreButton_Click);
+            // 
+            // libraryButton
+            // 
+            this.libraryButton.Location = new System.Drawing.Point(130, 368);
+            this.libraryButton.Name = "libraryButton";
+            this.libraryButton.Size = new System.Drawing.Size(75, 23);
+            this.libraryButton.TabIndex = 12;
+            this.libraryButton.Text = "Library...";
+            this.toolTip1.SetToolTip(this.libraryButton, "Make images for a whole folder of TV shows and films.");
+            this.libraryButton.UseVisualStyleBackColor = true;
+            this.libraryButton.Click += new System.EventHandler(this.libraryButton_Click);
             // 
             // logTextBox
             // 
@@ -388,6 +400,7 @@
             this.Controls.Add(this.logTextBox);
             this.Controls.Add(this.aboutButton);
             this.Controls.Add(this.exploreButton);
+            this.Controls.Add(this.libraryButton);
             this.Controls.Add(this.progressBar1);
             this.Controls.Add(this.groupBox2);
             this.Controls.Add(this.groupBox1);
@@ -428,6 +441,7 @@
         private System.Windows.Forms.ProgressBar progressBar1;
         private System.Windows.Forms.Button aboutButton;
         private System.Windows.Forms.Button exploreButton;
+        private System.Windows.Forms.Button libraryButton;
         private System.Windows.Forms.Label label7;
         private System.Windows.Forms.ToolTip toolTip1;
         private System.Windows.Forms.TextBox logTextBox;

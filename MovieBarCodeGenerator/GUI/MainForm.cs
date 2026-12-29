@@ -339,6 +339,13 @@ Bar width: {parameters.BarWidth}");
         explorer.ShowDialog(this);
     }
 
+    private void libraryButton_Click(object sender, EventArgs e)
+    {
+        using var library = new LibraryForm();
+        library.Icon = Icon;
+        library.ShowDialog(this);
+    }
+
     private void aboutButton_Click(object sender, EventArgs e) => new AboutBox().ShowDialog();
 
     private void AppendLog(string value)

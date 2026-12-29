@@ -64,6 +64,9 @@
     <Compile Include="Core\MagicScalerBarGenerator.cs" />
     <Compile Include="Core\Utils.cs" />
     <Compile Include="Core\ProcessArguments.cs" />
+    <Compile Include="GUI\LibraryForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Core\Library\LibraryPlanText.cs" />
     <Compile Include="Core\Library\LibraryRunner.cs" />
     <Compile Include="Core\Library\MediaNames.cs" />
