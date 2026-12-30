@@ -99,7 +99,34 @@ MovieBarCodeGenerator.exe -i "film.mkv" --shape=rings --color-preset=canvas-vivi
 
 ### Screensaver
 
-The build puts `MovieBarCodeScreensaver.scr` next to the program. To use it, right click the file and choose **Install**, then **Settings** to pick the folder of pictures. It drifts slowly, crossfades, covers every monitor and leaves on any input. It uses no network, adds nothing to startup and writes no registry entries; its settings are a small text file in your local application data.
+The build puts `MovieBarCodeScreensaver.scr` next to the program. To use it, right click the file and choose **Install**, then **Settings** to pick the folder of pictures. It drifts slowly, crossfades, covers every monitor and leaves on any input. MP4 loops in the folder play too, whole, without sound. It uses no network, adds nothing to startup and writes no registry entries; its settings are a small text file in your local application data.
+
+## Credits posters
+
+`--layout=credits`, or the Explore layout "Credits poster": title and year, the film's picture in any shape, director, writer and cast, and a thin strip of the film as its signature.
+
+```
+MovieBarCodeGenerator.exe -i "Film (2010).mkv" --layout=credits --shape=half-disc --paper="Warm cream" --quote="..." --out=poster.png
+```
+
+Words come from `Film (2010).nfo` or `movie.nfo` beside the film (as Kodi and Jellyfin write them; only read), else title and year from the file name; type the rest ("Poster text...", or `--director`, `--writer`, `--cast="A;B"`, `--plot`, `--quote`, `--rating`). Empty fields take no room. `--art` puts a picture of yours in place of the film's shape, `--title-image` in place of the typed title. Nothing is looked up online.
+
+## Palettes
+
+"Palette..." (Explore and Library) or `--palette[=4..8] --palette-striking=0..100` picks the striking colors of a film or of several files, plus a ground and a light color, and saves `.png`, `.ase`, `.gpl`, `.css` and `.json`. The year in the JSON is `null` when unknown.
+
+## Animations
+
+"Animate..." or `--animate=unfold|compress` writes an MP4 loop of 10 to 120 seconds (`--animate-seconds`), 1080p or 4K (`--animate-size`).
+
+- **Unfold**: a bar of the strip opens into the frame at that moment, holds, and folds back. The moments are picked from the scan (spread out, not dark, blurred or in the credits); change them with "Pick" and editing, or `--moments=0:12:30,0:47:05`.
+- **Compress**: frames are squeezed one after another into the strip, or around the disc.
+
+Frames are read from the film once and kept at modest size in the cache folder. Logos and end credits are left out unless `--keep-credits` (in the window: unless "Trim logos and end credits" is off).
+
+## Exit codes
+
+The newer modes (shapes, posters, printing, wallpapers, TV, library, palettes, animations) end with exit code 1 when something fails. The plain barcode behaves as it always has.
 
 ## Round shapes
 

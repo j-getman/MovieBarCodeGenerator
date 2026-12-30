@@ -704,8 +704,9 @@ This parameter can be set multiple times.",
             if (arguments.AnimateSeconds != null)
                 arguments.Motion.Seconds = Number(arguments.AnimateSeconds, MotionSpec.Longest, "--animate-seconds is from 10 to 120.");
             arguments.Motion.Check();
-            if (arguments.Print || arguments.Wallpaper != null || arguments.Tv || arguments.CreditsLayout)
-                throw new ParameterValidationException("--animate is not for --print, --wallpaper, --tv or --layout=credits.");
+            if (arguments.Print || arguments.Wallpaper != null || arguments.Tv || arguments.CreditsLayout
+                || arguments.Poster || arguments.Compare || arguments.Library != null)
+                throw new ParameterValidationException("--animate is not for --print, --wallpaper, --tv, --poster, --compare, --library or --layout=credits.");
         }
         else if (arguments.AnimateSeconds != null || arguments.AnimateSize != null || arguments.Moments != null)
         {

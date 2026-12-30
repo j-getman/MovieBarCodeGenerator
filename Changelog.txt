@@ -1,3 +1,13 @@
+Version 2.4.0
+------------------------
+- [added] "Palette..." (--palette): the striking colors of a film or season as PNG, ASE, GPL, CSS and JSON.
+- [added] "Credits poster" layout (--layout=credits): title, year, art, director, writer, cast and a strip of the film, filled from the .nfo beside it.
+- [added] "Animate..." (--animate=unfold|compress): MP4 loops from real frames of the film, 1080p or 4K.
+- [added] The screensaver plays MP4 loops from its folder.
+- [changed] --print takes a size; a typed WIDTHxHEIGHT is the page as typed.
+- [changed] Failures of the newer command line modes end with exit code 1.
+- [fixed] No more black notches on dark shots beside a change of shape; cropped films are scanned again.
+
 Version 2.3.0
 ------------------------
 - [added] Built in colors "Canvas" and "Canvas Vivid" for wall prints, fitted to each film.

@@ -19,5 +19,5 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Movie barcode screensaver")]
 [assembly: AssemblyProduct("MovieBarCodeGenerator")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
