@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace MovieBarCodeGenerator.Core.Export;
 
@@ -88,8 +89,8 @@ public class TvSpec
         var whole = (int)offset;
         var part = (int)((offset - whole) * 256);
         var mix = (int)(amount * 256);
-        var row = new ushort[still.Width * 3];
-        for (int y = 0; y < Height; y++)
+        var rows = still.Width * 3;
+        Parallel.For(0, Height, () => new ushort[rows], (y, state, row) =>
         {
             still.Row16(y, row);
             for (int x = 0, at = y * Width * 3; x < Width * 3; x++, at++)
@@ -99,7 +100,8 @@ public class TvSpec
                 var value = (row[left] * (256 - part) + row[right] * part) >> 8;
                 into[at] = mix >= 256 ? (ushort)value : (ushort)((into[at] * (256 - mix) + value * mix) >> 8);
             }
-        }
+            return row;
+        }, row => { });
     }
 
     public string Arguments(string output)

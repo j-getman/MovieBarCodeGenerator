@@ -63,6 +63,19 @@ public class Raster
     /// <summary>Row y as 16 bit RGB.</summary>
     public void Row16(int y, ushort[] into)
     {
+        if (Margin == 0)
+        {
+            // Without a margin the row is where it lies: the television loop asks for millions.
+            var start = y * _width * 3;
+            if (_deep != null)
+            {
+                Buffer.BlockCopy(_deep, start * 2, into, 0, _width * 6);
+                return;
+            }
+            for (int i = 0; i < _width * 3; i++)
+                into[i] = (ushort)(_rgb[start + i] * 257);
+            return;
+        }
         for (int x = 0; x < Width; x++)
         {
             var at = At(x, y);
