@@ -51,6 +51,9 @@ public class ExploreForm : Form
     private readonly Button _print = new() { Text = "Print...", AutoSize = true, Enabled = false };
     private readonly Button _wallpaper = new() { Text = "Wallpaper...", AutoSize = true, Enabled = false };
     private readonly Button _tv = new() { Text = "For a TV...", AutoSize = true, Enabled = false };
+    private readonly Button _animate = new() { Text = "Animate...", AutoSize = true, Enabled = false };
+    private MotionSpec _motionSpec = new();
+    private AnalysisSettings _scannedSettings;
     private PrintSpec _printSpec = new();
     private WallpaperSpec _wallpaperSpec = new();
     private TvSpec _tvSpec = new();
@@ -127,7 +130,7 @@ public class ExploreForm : Form
             Caption("Bar width:"), _barWidth,
             Caption("Trim start:"), _trimStart,
             Caption("end:"), _trimEnd,
-            _skipCredits, _keepShape, _colourButton, _save, _print, _wallpaper, _tv, _compare, _paletteButton,
+            _skipCredits, _keepShape, _colourButton, _save, _print, _wallpaper, _tv, _animate, _compare, _paletteButton,
         });
         toolbar.SetFlowBreak(_paletteButton, true);
         toolbar.Controls.AddRange(new Control[] { _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
@@ -181,6 +184,7 @@ public class ExploreForm : Form
         _print.Click += async (s, e) => await PrintPicture();
         _wallpaper.Click += async (s, e) => await ExportWallpapers();
         _tv.Click += async (s, e) => await ExportTv();
+        _animate.Click += async (s, e) => await Animate();
         _dark.CheckedChanged += async (s, e) => await Restyle();
         _title.TextChanged += async (s, e) => await Restyle();
         _year.TextChanged += async (s, e) => await Restyle();
@@ -495,6 +499,7 @@ public class ExploreForm : Form
             _analysis = analysis;
             _analysedPath = path;
             _scannedCropped = settings.RemoveBlackBars;
+            _scannedSettings = settings;
             if (saved != null && (string)_color.SelectedItem == AsFilmed)
             {
                 EnsureColour();
@@ -508,7 +513,7 @@ public class ExploreForm : Form
                 saved = null;
             }
             _colour?.Scanned();
-            _save.Enabled = _paletteButton.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = true;
+            _save.Enabled = _paletteButton.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _animate.Enabled = true;
             NewCredits(path);
             _posterText.Enabled = Credits;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
@@ -902,9 +907,54 @@ public class ExploreForm : Form
         });
     }
 
+    private async Task Animate()
+    {
+        if (_analysis == null || _scanCancellation != null)
+            return;
+        try
+        {
+            var analysis = _analysis;
+            var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
+            var source = new PictureSource
+            {
+                Analysis = analysis, Range = range, Shape = SelectedStyle, Colour = _colour?.Settings.OrNull(),
+                BarWidth = (int)_barWidth.Value, Detail = (double)_detail.Value / 100, KeepShape = _keepShape.Checked,
+            };
+            var trim = _canvasTrim.Checked;
+            using var dialog = new AnimateForm(_motionSpec, seconds => MotionSpec.Suggest(analysis, range, seconds));
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+            var spec = _motionSpec = dialog.Spec;
+            using var save = new SaveFileDialog
+            {
+                DefaultExt = ".mp4", Filter = "MP4|*.mp4", OverwritePrompt = true,
+                FileName = Path.GetFileNameWithoutExtension(_analysedPath) + SelectedStyle.FileNameSuffix + "_" + spec.Kind + ".mp4",
+            };
+            if (save.ShowDialog(this) != DialogResult.OK)
+                return;
+            var path = save.FileName;
+            if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(_analysedPath), StringComparison.OrdinalIgnoreCase))
+                throw new ParameterValidationException("The output cannot be the input video.");
+            var keyFrames = new KeyFrames(_ffmpeg, _cache, _analysedPath, _scannedSettings, analysis, spec.KeyFrameSide);
+            var ffmpeg = _ffmpeg.FfmpegExecutablePath;
+            await Export("Reading the frames and writing the video; this takes a few minutes...", () =>
+            {
+                using var animation = spec.Prepare(source, trim, keyFrames);
+                MotionSpec.Write(ffmpeg, animation, path);
+                return $"Saved '{path}'. Put it in the screensaver's folder to have it play there.";
+            });
+            // Moments picked for this film are not those of the next one.
+            _motionSpec.Moments = null;
+        }
+        catch (ParameterValidationException ex)
+        {
+            _status.Text = ex.Message;
+        }
+    }
+
     private async Task Export(string doing, Func<string> work)
     {
-        _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _save.Enabled = false;
+        _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _animate.Enabled = _save.Enabled = false;
         _status.Text = doing;
         try
         {
@@ -917,7 +967,7 @@ public class ExploreForm : Form
         }
         finally
         {
-            _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _save.Enabled = true;
+            _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _animate.Enabled = _save.Enabled = true;
         }
     }
 

@@ -136,6 +136,15 @@ public class MotionTests
     }
 
     [Test]
+    public void The_screensaver_keeps_a_loop_whole()
+    {
+        Assert.IsTrue(MovieBarCodeScreensaver.SaverMath.IsVideo("a.MP4"));
+        Assert.AreEqual(48, MovieBarCodeScreensaver.SaverMath.VideoTime(24, 30), 1e-9);
+        Assert.AreEqual(90, MovieBarCodeScreensaver.SaverMath.VideoTime(90, 30), 1e-9);
+        Assert.AreEqual(new Rectangle(0, 100, 1600, 900), MovieBarCodeScreensaver.SaverMath.FitVideo(new Size(1600, 1100), new Size(1920, 1080)));
+    }
+
+    [Test]
     public void Settings_out_of_range_are_refused()
     {
         Assert.Throws<ParameterValidationException>(() => new MotionSpec { Seconds = 5 }.Check());

@@ -64,7 +64,7 @@ public static class Program
 
     public static List<string> Pictures(string folder)
     {
-        var types = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff" };
+        var types = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".mp4" };
         try
         {
             return Directory.Exists(folder)
@@ -94,7 +94,7 @@ public static class Program
         Label Caption(string text, int top) => new() { Left = 10, Top = top, Width = 100, Text = text };
         form.Controls.AddRange(new Control[]
         {
-            Caption("Pictures in:", 17), folder, browse, Caption("Seconds each:", 49), seconds, Caption("Darker by (%):", 81), dim,
+            Caption("Pictures, MP4 in:", 17), folder, browse, Caption("Seconds each:", 49), seconds, Caption("Darker by (%):", 81), dim,
             title, ok, cancel,
         });
         form.AcceptButton = ok;

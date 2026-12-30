@@ -42,6 +42,19 @@ public static class SaverMath
         return (mode, window);
     }
 
+    public static bool IsVideo(string path) => path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>How long a loop stays on: whole turns of it, at least as long as a picture stays.</summary>
+    public static double VideoTime(double length, double each) => Math.Ceiling(Math.Max(1, each / length)) * length;
+
+    /// <summary>A video whole and as large as the screen allows.</summary>
+    public static Rectangle FitVideo(Size screen, Size video)
+    {
+        var scale = Math.Min((double)screen.Width / video.Width, (double)screen.Height / video.Height);
+        int width = (int)Math.Round(video.Width * scale), height = (int)Math.Round(video.Height * scale);
+        return new Rectangle((screen.Width - width) / 2, (screen.Height - height) / 2, width, height);
+    }
+
     /// <summary>
     /// Where a picture is drawn at a time. A picture of about the screen's shape fills it, a little oversize;
     /// any other shows whole, a little undersize. Either way it never stops moving, so nothing burns in.

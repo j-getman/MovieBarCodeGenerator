@@ -77,6 +77,7 @@
     <Compile Include="Core\Export\PaletteFiles.cs" />
     <Compile Include="GUI\PaletteForm.cs" />
     <Compile Include="GUI\CreditsForm.cs" />
+    <Compile Include="GUI\AnimateForm.cs" />
     <Compile Include="Core\Library\Nfo.cs" />
     <Compile Include="Core\Analysis\Moments.cs" />
     <Compile Include="Core\Export\KeyFrames.cs" />

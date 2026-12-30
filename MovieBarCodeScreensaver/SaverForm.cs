@@ -21,9 +21,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace MovieBarCodeScreensaver;
@@ -40,6 +42,10 @@ public class SaverForm : Form
     private int _index;
     private double _since;
     private Point? _mouse;
+    // A loop plays in a window of its own, which takes no input: a key or the mouse still ends the screensaver.
+    private readonly Panel _video = new() { Visible = false, Enabled = false, BackColor = Color.Black };
+    private string _playing;
+    private double _videoTime, _fadeFrom = -10;
 
     /// <param name="screen">The monitor to cover; ignored for a preview.</param>
     /// <param name="start">Which picture to begin with, so that monitors differ.</param>
@@ -65,6 +71,7 @@ public class SaverForm : Form
                 Quit();
         };
         _timer.Tick += (s, e) => Step();
+        Controls.Add(_video);
     }
 
     protected override void OnLoad(EventArgs e)
@@ -85,6 +92,7 @@ public class SaverForm : Form
         }
         _current = Next();
         _next = Next();
+        Start();
         _timer.Start();
     }
 
@@ -101,15 +109,89 @@ public class SaverForm : Form
             Application.Exit();
             return;
         }
-        if (_clock.Elapsed.TotalSeconds - _since >= _settings.Seconds)
+        var each = _playing == null ? _settings.Seconds : _videoTime;
+        if (_clock.Elapsed.TotalSeconds - _since >= each)
         {
-            _since += _settings.Seconds;
+            _since += each;
+            if (_playing != null)
+            {
+                Stop();
+                _fadeFrom = _clock.Elapsed.TotalSeconds;
+            }
             _current?.Dispose();
             _current = _next;
             _next = Next();
+            Start();
         }
-        Invalidate();
+        if (_playing == null)
+            Invalidate();
     }
+
+    private static bool IsVideo(Bitmap item) => item?.Tag is string path && SaverMath.IsVideo(path);
+
+    /// <summary>If the current item is a loop, play it; one that cannot be played is passed over.</summary>
+    private void Start()
+    {
+        for (int tries = 0; IsVideo(_current) && tries <= _files.Count; tries++)
+        {
+            if (Play((string)_current.Tag))
+                return;
+            _current.Dispose();
+            _current = _next;
+            _next = Next();
+        }
+        if (IsVideo(_current))
+        {
+            _current.Dispose();
+            _current = null;
+        }
+    }
+
+    private bool Play(string path)
+    {
+        // Windows names cannot hold a quote; anything that does is not opened.
+        if (path.IndexOf('"') >= 0)
+            return false;
+        var name = "loop" + Handle.ToInt64();
+        if (Send($"open \"{path}\" type mpegvideo alias {name} parent {_video.Handle.ToInt64()} style child") != 0)
+            return false;
+        _playing = name;
+        var reply = new StringBuilder(128);
+        var size = ClientSize;
+        if (Send($"where {name} source", reply) == 0)
+        {
+            var parts = reply.ToString().Split(' ');
+            if (parts.Length == 4 && int.TryParse(parts[2], out var width) && int.TryParse(parts[3], out var height) && width > 0 && height > 0)
+                size = new Size(width, height);
+        }
+        _video.Bounds = SaverMath.FitVideo(ClientSize, size);
+        double length = 0;
+        if (Send($"set {name} time format milliseconds") == 0 && Send($"status {name} length", reply) == 0)
+            double.TryParse(reply.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out length);
+        if (length <= 0 || Send($"put {name} window at 0 0 {_video.Width} {_video.Height}") != 0 || Send($"play {name} repeat") != 0)
+        {
+            Stop();
+            return false;
+        }
+        _videoTime = SaverMath.VideoTime(length / 1000, _settings.Seconds);
+        _since = _clock.Elapsed.TotalSeconds;
+        BackColor = Color.Black;
+        _video.Visible = true;
+        Invalidate();
+        return true;
+    }
+
+    private void Stop()
+    {
+        if (_playing == null)
+            return;
+        Send("close " + _playing);
+        _playing = null;
+        _video.Visible = false;
+    }
+
+    private static int Send(string command, StringBuilder reply = null) =>
+        mciSendString(command, reply, reply?.Capacity ?? 0, IntPtr.Zero);
 
     /// <summary>The next readable picture, no larger than it is shown.</summary>
     private Bitmap Next()
@@ -117,6 +199,13 @@ public class SaverForm : Form
         for (int tries = 0; tries < _files.Count; tries++)
         {
             var path = _files[_index++ % _files.Count];
+            if (SaverMath.IsVideo(path))
+            {
+                // Not in the little preview. A stand-in carries the path until its turn.
+                if (_parent != IntPtr.Zero)
+                    continue;
+                return new Bitmap(1, 1) { Tag = path };
+            }
             try
             {
                 using var full = Image.FromFile(path);
@@ -142,6 +231,8 @@ public class SaverForm : Form
         var graphics = e.Graphics;
         graphics.Clear(Color.Black);
         var time = _clock.Elapsed.TotalSeconds;
+        if (_playing != null)
+            return;
         if (_current == null)
         {
             using var note = new Font("Segoe UI", 14);
@@ -150,8 +241,11 @@ public class SaverForm : Form
             return;
         }
         var share = _next == null ? 0 : SaverMath.NextShare(time - _since, _settings.Seconds);
-        Draw(graphics, _current, time, 1 - share);
-        if (share > 0)
+        // After a loop the picture comes up from black.
+        var risen = Math.Max(0, Math.Min(1, (time - _fadeFrom) / SaverMath.FadeSeconds));
+        Draw(graphics, _current, time, (1 - share) * risen);
+        // Before a loop it goes to black instead.
+        if (share > 0 && !IsVideo(_next))
             Draw(graphics, _next, time, share);
         if (_settings.Dim > 0)
         {
@@ -185,6 +279,7 @@ public class SaverForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _timer.Dispose();
+        Stop();
         _current?.Dispose();
         _next?.Dispose();
         base.OnFormClosed(e);
@@ -198,4 +293,6 @@ public class SaverForm : Form
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Area area);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    private static extern int mciSendString(string command, StringBuilder reply, int length, IntPtr callback);
 }
