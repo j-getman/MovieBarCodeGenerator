@@ -127,7 +127,7 @@ public class AnalysisSettings
         + (ReferenceWhite == null ? "" : "|white=" + ReferenceWhite);
 
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
-    public virtual string Describe() => DescribeEarlier() + (RemoveBlackBars ? "|shapes=1" : "");
+    public virtual string Describe() => DescribeEarlier() + (RemoveBlackBars ? "|shapes=2" : "");
 
     /// <summary>The key before shapes were read shot by shot, to tell an old scan from none.</summary>
     internal string DescribeEarlier() => $"samples={SampleCount}|crop={RemoveBlackBars}|keyframes={KeyframesOnly}|hdr=1" + DescribeSource();

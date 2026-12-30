@@ -117,7 +117,8 @@ shapes a film takes (a widescreen film with full-height scenes, for instance), t
 own. Dark frames, fades and subtitles in a bar do not switch the shape. Columns and slit scan stretch every
 shot to full height; "Keep the changing shape" (`--keep-shape`) leaves those bars empty instead. A film of
 one shape is analyzed as before. Scans made by earlier versions with bars removed are made again. A shape
-seen only very briefly can be missed, and a dark scene right at a change can be given the neighboring shape.
+seen only very briefly can be missed. Where it is not certain, the narrower shape is taken, so a dark scene can
+lose a strip of picture rather than keep black bars.
 The original barcode versions on the main window still cut one set of bars per film, and say so in the log.
 
 ## HDR films

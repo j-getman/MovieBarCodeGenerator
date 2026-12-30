@@ -164,6 +164,39 @@ public static class Shapes
         }
 
         var result = labels.Select(x => x.Value).ToArray();
+        // Beside a change of shape, a dark picture can pass for the taller one and keep black bars. Unless a
+        // sample shows picture there on both sides, it takes the narrower shape: losing a strip is the lesser harm.
+        bool Shows(int i, int bar)
+        {
+            var zone = bar - tolerance;
+            var lit = new int[2];
+            for (int line = 0; line < zone; line++)
+            {
+                if (frames[i].Level[line] > BlackLevel)
+                    lit[0]++;
+                if (frames[i].Level[length - 1 - line] > BlackLevel)
+                    lit[1]++;
+            }
+            return zone <= 0 || lit[0] * 4 >= zone && lit[1] * 4 >= zone;
+        }
+        // And wherever a narrower shape would cut away nothing but black, it is taken.
+        bool Black(int i, int bar) => Enumerable.Range(0, Math.Max(0, bar - tolerance))
+            .All(line => frames[i].Level[line] <= BlackLevel && frames[i].Level[length - 1 - line] <= BlackLevel);
+        for (int i = 0; i < count; i++)
+        {
+            var darkest = bars.Where(x => x > result[i] && Black(i, x)).DefaultIfEmpty(result[i]).Max();
+            result[i] = darkest;
+        }
+        for (int i = 1; i < count; i++)
+        {
+            if (result[i] < result[i - 1] && !Shows(i, result[i - 1]))
+                result[i] = result[i - 1];
+        }
+        for (int i = count - 2; i >= 0; i--)
+        {
+            if (result[i] < result[i + 1] && !Shows(i, result[i + 1]))
+                result[i] = result[i + 1];
+        }
         var used = result.GroupBy(x => x).Count(g => g.Count() >= Math.Max(2, count / 100));
         if (used < 2 && (!widened || result.All(x => x == 0)))
             return null;

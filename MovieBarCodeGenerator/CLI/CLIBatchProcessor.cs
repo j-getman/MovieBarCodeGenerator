@@ -1,4 +1,4 @@
-//Copyright 2011-2021 Melvyn Laily
+﻿//Copyright 2011-2021 Melvyn Laily
 //https://zerowidthjoiner.net
 
 //This file is part of MovieBarCodeGenerator.
@@ -205,10 +205,10 @@ This parameter can be set multiple times.",
             + "the Canvas color, no words, a 40x16in print. --shape, --color-preset and --size override each of these.",
             x => arguments.CanvasPrint = x != null);
 
-        options.Add("print",
-            "Print each input at the true size: --size in inches, cm or mm (default 40x16in), --dpi, --bleed, --wrap. "
+        options.Add("print:",
+            "Print each input at the true size: --print=SIZE or --size, in inches, cm or mm (default 40x16in), --dpi, --bleed, --wrap. "
             + "The --out extension picks png, tif (16 bit with depth=16) or pdf.",
-            x => arguments.Print = x != null);
+            x => (arguments.Print, arguments.RawPrintSize) = (true, x));
 
         options.Add("bleed=",
             "With --print: inches drawn beyond each edge and trimmed off.",
@@ -371,7 +371,7 @@ This parameter can be set multiple times.",
         }
         catch (ParameterValidationException ex)
         {
-            Console.WriteLine($"Error: {ex.Message}\n");
+            Fail($"Error: {ex.Message}\n");
             return;
         }
         try
@@ -380,7 +380,7 @@ This parameter can be set multiple times.",
         }
         catch (Exception ex) when (ex is ArgumentException || ex is ParameterValidationException)
         {
-            Console.WriteLine($"Error: {ex.Message}\n");
+            Fail($"Error: {ex.Message}\n");
             return;
         }
         try
@@ -389,7 +389,7 @@ This parameter can be set multiple times.",
         }
         catch (Exception ex) when (ex is ParameterValidationException || ex is IOException || ex is UnauthorizedAccessException)
         {
-            Console.WriteLine($"Error: {ex.Message}\n");
+            Fail($"Error: {ex.Message}\n");
             return;
         }
         if (arguments.Styles.Any() && !arguments.NormalSpecified)
@@ -403,7 +403,7 @@ This parameter can be set multiple times.",
         }
         catch (ParameterValidationException ex)
         {
-            Console.WriteLine($"Error: {ex.Message}\n");
+            Fail($"Error: {ex.Message}\n");
             return;
         }
 
@@ -413,7 +413,7 @@ This parameter can be set multiple times.",
         }
         catch (ParameterValidationException ex)
         {
-            Console.WriteLine($"Error: {ex.Message}\n");
+            Fail($"Error: {ex.Message}\n");
             return;
         }
 
@@ -426,7 +426,7 @@ This parameter can be set multiple times.",
             catch (Exception ex) when (ex is ParameterValidationException || ex is IOException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Fail($"Error: {ex.Message}");
             }
             return;
         }
@@ -448,7 +448,7 @@ This parameter can be set multiple times.",
             catch (Exception ex) when (ex is ParameterValidationException || ex is IOException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is InvalidDataException || ex is FormatException)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Fail($"Error: {ex.Message}");
             }
             return;
         }
@@ -461,7 +461,7 @@ This parameter can be set multiple times.",
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Fail($"Error: {ex.Message}");
             }
         }
         else if (expandedInputFileList.Any() && arguments.Gallery && !arguments.Poster && !arguments.Compare)
@@ -474,7 +474,7 @@ This parameter can be set multiple times.",
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"Error processing file '{file}': {ex.Message}\nSkipping file...");
+                    Fail($"Error processing file '{file}': {ex.Message}\nSkipping file...");
                 }
             }
         }
@@ -486,7 +486,7 @@ This parameter can be set multiple times.",
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Fail($"Error: {ex.Message}");
             }
         }
         else if (expandedInputFileList.Any())
@@ -501,6 +501,8 @@ This parameter can be set multiple times.",
                 catch (Exception ex)
                 {
                     Console.WriteLine($"Error processing file '{file}': {ex}\nSkipping file...");
+                    if (arguments.Styles.Any())
+                        Environment.ExitCode = 1;
                 }
             }
         }
@@ -531,13 +533,22 @@ This parameter can be set multiple times.",
             return;
         }
 
-        var size = OutputSize.Parse(arguments.RawSize, dpi);
+        var size = OutputSize.Typed(arguments.RawSize, dpi);
         arguments.Dpi = size.Dpi;
         if (!arguments.WidthSpecified)
         {
             arguments.RawWidth = size.Width.ToString();
         }
         arguments.RawHeight ??= size.Height.ToString();
+    }
+
+    /// <summary>
+    /// For the modes added since the original tool: the message, and an exit code scripts can see.
+    /// </summary>
+    private static void Fail(string message)
+    {
+        Console.WriteLine(message);
+        Environment.ExitCode = 1;
     }
 
     private static void ApplyLayout(RawArguments arguments)
@@ -592,6 +603,14 @@ This parameter can be set multiple times.",
             arguments.TvSpec.Check();
         }
 
+        if (arguments.RawPrintSize != null)
+        {
+            if (arguments.RawSize != null && !string.Equals(arguments.RawSize, arguments.RawPrintSize, StringComparison.OrdinalIgnoreCase))
+                throw new ParameterValidationException("Give the print size once: --print=SIZE or --size.");
+            // Refuses what is not a size.
+            OutputSize.Typed(arguments.RawPrintSize);
+            arguments.RawSize = arguments.RawPrintSize;
+        }
         if (arguments.CanvasPrint)
         {
             arguments.Print = true;
@@ -607,7 +626,7 @@ This parameter can be set multiple times.",
 
     private static PrintSpec PrintFrom(RawArguments arguments, string format)
     {
-        var size = OutputSize.Parse(arguments.RawSize, arguments.Dpi ?? OutputSize.DefaultPrintDpi);
+        var size = OutputSize.Typed(arguments.RawSize, arguments.Dpi ?? OutputSize.DefaultPrintDpi);
         var dpi = size.Dpi ?? OutputSize.DefaultPrintDpi;
         var spec = new PrintSpec
         {
@@ -659,7 +678,7 @@ This parameter can be set multiple times.",
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error processing file '{input}': {ex.Message}\nSkipping file...");
+                Fail($"Error processing file '{input}': {ex.Message}\nSkipping file...");
             }
         }
 
@@ -706,7 +725,7 @@ This parameter can be set multiple times.",
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                Fail($"Error: {ex.Message}");
             }
         }
 
@@ -1137,6 +1156,8 @@ This parameter can be set multiple times.",
         var summary = new LibraryRunner(ffmpeg, cache).Run(plan, options, CancellationToken.None, progress, line => Console.WriteLine(line));
         Console.WriteLine();
         Console.WriteLine(summary);
+        if (summary.Failures.Count > 0)
+            Environment.ExitCode = 1;
     }
 
     private static LibraryOptions LibraryOptionsFrom(RawArguments arguments)
@@ -1269,7 +1290,7 @@ This parameter can be set multiple times.",
             }
             catch (Exception ex) when (!arguments.Compare)
             {
-                Console.WriteLine($"Error processing file '{input}': {ex.Message}\nSkipping file...");
+                Fail($"Error processing file '{input}': {ex.Message}\nSkipping file...");
             }
         }
 
@@ -1434,6 +1455,7 @@ class RawArguments
     public string Heading { get; set; }
     public bool WidthSpecified { get; set; }
     public string RawSize { get; set; }
+    public string RawPrintSize { get; set; }
     public string RawDpi { get; set; }
     public int? Dpi { get; set; }
     public bool RemoveBlackBars { get; set; }

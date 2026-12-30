@@ -73,6 +73,17 @@ public class ExportTests
         Assert.That(picture.GetPixel(0, 500), Is.EqualTo(picture.GetPixel(199, 500)));
     }
 
+    [TestCase("24x36in", 1728, 2592)]
+    [TestCase("4x6in", 288, 432)]
+    public void A_typed_size_is_the_page_as_typed(string typed, int wide, int high)
+    {
+        var size = OutputSize.Typed(typed, 72);
+        var path = Path.Combine(_folder, "p.pdf");
+        new PrintSpec { Width = size.Width / 72.0, Height = size.Height / 72.0, Dpi = 72 }.Export(Source(), path);
+        StringAssert.Contains($"/MediaBox [0 0 {wide} {high}]", File.ReadAllText(path, System.Text.Encoding.GetEncoding(28591)));
+        Assert.Throws<ParameterValidationException>(() => OutputSize.Typed("24x36furlongs"));
+    }
+
     [Test]
     public void A_pdf_page_is_the_true_size()
     {

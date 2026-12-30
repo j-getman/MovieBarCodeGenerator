@@ -83,6 +83,17 @@ public class ShapeTests
     private static AnalysisSample At(MovieAnalysis film, double second) => film.Samples.Last(x => x.Time <= second);
 
     [Test]
+    public void A_dark_letterboxed_shot_among_full_ones_loses_its_bars()
+    {
+        var dim = "color=0x1c1c1c:size=320x132:rate=8,pad=320:180:0:24";
+        var film = Analyse((Wide(), 12), (Full(), 10), (dim, 5), (Full(), 10));
+
+        Assert.AreEqual(72, At(film, 24).BarY, 4, "dim shot");
+        Assert.AreEqual(0, At(film, 17).BarY);
+        Assert.AreEqual(0, At(film, 32).BarY);
+    }
+
+    [Test]
     public void Each_shot_gets_its_own_bars_and_dark_frames_and_subtitles_do_not_switch_them()
     {
         var film = Analyse((Wide(), 12), (Full(), 10), (Wide(), 6), (Night(), 5), (Subtitled(), 6), (Full(), 8), (Wide(), 9));

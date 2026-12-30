@@ -101,15 +101,28 @@ public class OutputSize
 
     public static IEnumerable<string> PresetNames => Presets.Select(x => x.Name);
 
+    /// <summary>
+    /// As <see cref="Parse"/>, for sizes typed on the command line: "24x36in" is 24 wide and 36 high, even where
+    /// a preset of that name is the landscape sheet in the windows.
+    /// </summary>
+    public static OutputSize Typed(string text, int? dpi = null)
+    {
+        return Read(text, dpi, asTyped: true);
+    }
+
     /// <param name="text">A preset name, "WIDTHxHEIGHT" in pixels, or a size followed by in, cm or mm.</param>
     /// <param name="dpi">Resolution for paper sizes (300 if null). Also recorded for pixel sizes if given.</param>
-    public static OutputSize Parse(string text, int? dpi = null)
+    public static OutputSize Parse(string text, int? dpi = null) => Read(text, dpi, asTyped: false);
+
+    private static OutputSize Read(string text, int? dpi, bool asTyped)
     {
         if (dpi < 1 || dpi > 2400)
             throw new ParameterValidationException("The resolution must be between 1 and 2400 dpi.");
 
         var name = (text ?? "").Trim().ToLowerInvariant();
-        var size = Presets.FirstOrDefault(x => x.Name == name).Size ?? name;
+        // A size written out with a unit stands for itself when typed, preset of that name or not.
+        var written = asTyped && Regex.IsMatch(name, @"^\d+(\.\d+)?x\d+(\.\d+)?(in|cm|mm)$");
+        var size = written ? name : Presets.FirstOrDefault(x => x.Name == name).Size ?? name;
 
         var match = Regex.Match(size, @"^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|cm|mm)?$");
         if (match.Success)
