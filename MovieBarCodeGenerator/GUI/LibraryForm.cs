@@ -447,6 +447,7 @@ public class LibraryForm : Form
         _tvSettings.Enabled = _tv.Checked;
         foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional })
             box.Enabled = !export;
+        _size.Enabled = !export;
         _dark.Enabled = _labels.Enabled = _singles.Enabled = _discs.Enabled = _layout.SelectedIndex == GalleryLayout;
         _keepRepeats.Enabled = _repeats.Checked && SelectedGroup()?.Kind == GroupKind.Show;
     }
