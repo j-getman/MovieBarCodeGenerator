@@ -21,6 +21,7 @@ using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
 using MovieBarCodeGenerator.Core.Colour;
 using MovieBarCodeGenerator.Core.Library;
+using MovieBarCodeGenerator.Core.Export;
 using System.Globalization;
 using MovieBarCodeGenerator.Core.Rendering;
 using PhotoSauce.MagicScaler;
@@ -139,8 +140,8 @@ This parameter can be set multiple times.",
             + "What is cut is listed; add 'cuts = no' for an episode in the corrections file to keep it whole.\nDefaults to False.",
             x => arguments.RemoveRepeats = x != null);
 
-        options.Add("style=",
-            "Also generate these styles from a cached analysis of the film (comma separated, or 'all'): "
+        options.Add("style=|shape=",
+            "The shape, with any --color. Also generate these shapes from a cached analysis of the film (comma separated, or 'all'): "
             + string.Join(", ", StyleCatalog.All.Select(x => x.Name))
             + ".\nThe normal barcode is then only generated if --normal is given.",
             x => arguments.RawStyles = arguments.RawStyles == null ? x : arguments.RawStyles + "," + x);
@@ -158,10 +159,18 @@ This parameter can be set multiple times.",
             x => arguments.Heading = x);
 
         options.Add("layout=",
-            "'classic' (default) or 'gallery': a print-like poster on white. With --poster, strips of all the inputs "
+            "'plain' (default), 'gallery': a print-like poster on white, 'print' (as --print) or 'wallpaper'. With --poster, strips of all the inputs "
             + "(a grid with --style=disc); with --library, season, show and series posters and one disc per film; "
             + "otherwise one disc per input. Default size: 2400x3000.",
-            x => arguments.RawLayout = x);
+            x =>
+            {
+                switch (x.ToLowerInvariant())
+                {
+                    case "print": arguments.Print = true; break;
+                    case "wallpaper": arguments.RawWallpaper ??= "4k"; break;
+                    default: arguments.RawLayout = x; break;
+                }
+            });
 
         options.Add("background=",
             "With --layout=gallery: white (default) or black.",
@@ -193,8 +202,46 @@ This parameter can be set multiple times.",
 
         options.Add("canvas-print",
             "A strip for the wall: smooth shape, black bars removed, logos and end credits left out (they are listed), "
-            + "the Canvas color, no words, 40x16in. --style, --color-preset and --size override each of these.",
+            + "the Canvas color, no words, a 40x16in print. --shape, --color-preset and --size override each of these.",
             x => arguments.CanvasPrint = x != null);
+
+        options.Add("print",
+            "Print each input at the true size: --size in inches, cm or mm (default 40x16in), --dpi, --bleed, --wrap. "
+            + "The --out extension picks png, tif (16 bit with depth=16) or pdf.",
+            x => arguments.Print = x != null);
+
+        options.Add("bleed=",
+            "With --print: inches drawn beyond each edge and trimmed off.",
+            x => arguments.RawBleed = x);
+
+        options.Add("wallpaper=",
+            "Wallpapers of each input, comma separated: WIDTHxHEIGHT, monitors (this PC's, and one spanning them) or "
+            + string.Join(", ", WallpaperSpec.Presets.Select(x => x.Name)) + ". --out is a folder.",
+            x => arguments.RawWallpaper = x);
+
+        options.Add("quiet=",
+            "With --wallpaper: darken a side for desktop icons: left, right, top or bottom, e.g. left:25 (percent).",
+            x => arguments.RawQuiet = x);
+
+        options.Add("oled",
+            "With --wallpaper or --tv: pure black around discs, rings and spirals.",
+            x => arguments.Oled = x != null);
+
+        options.Add("tv",
+            "For a television: a 4K still of each input and one seamless MP4 loop of them all. --out is a folder. " + TvSpec.HowToPlay,
+            x => arguments.Tv = x != null);
+
+        options.Add("tv-seconds=",
+            "With --tv: how long each picture stays. Default: 20.",
+            x => arguments.RawTvSeconds = x);
+
+        options.Add("tv-fps=",
+            "With --tv: 24 or 30 (default).",
+            x => arguments.RawTvFps = x);
+
+        options.Add("hevc",
+            "With --tv: HEVC with 10 bits instead of H.264.",
+            x => arguments.Hevc = x != null);
 
         options.Add("keep-credits",
             "With --canvas-print: do not leave out logos and end credits.",
@@ -239,7 +286,7 @@ This parameter can be set multiple times.",
             x => arguments.PlanOnly = x != null);
 
         options.Add("make=",
-            "With --library: which images, comma separated: strips, seasons, shows, series, singles and discs (gallery only), canvas (a wall print each; not part of all), all (default).",
+            "With --library: which images, comma separated: strips, seasons, shows, series, singles and discs (gallery only), all (default), and print, wallpapers, tv (exports, set by --print, --wallpaper, --tv).",
             x => arguments.RawMake = x);
 
         options.Add("widths=",
@@ -355,7 +402,18 @@ This parameter can be set multiple times.",
         var fileSystemService = new FileSystemService();
         var expandedInputFileList = CLIUtils.GetExpandedAndValidatedFilePaths(fileSystemService, allRawInputs, arguments.Recursive).ToList();
 
-        if (expandedInputFileList.Any() && arguments.Gallery && !arguments.Poster && !arguments.Compare)
+        if (expandedInputFileList.Any() && (arguments.Print || arguments.Wallpaper != null || arguments.Tv))
+        {
+            try
+            {
+                await Task.Run(() => Export(arguments, expandedInputFileList));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error: {ex.Message}");
+            }
+        }
+        else if (expandedInputFileList.Any() && arguments.Gallery && !arguments.Poster && !arguments.Compare)
         {
             foreach (var file in expandedInputFileList)
             {
@@ -435,9 +493,10 @@ This parameter can be set multiple times.",
     {
         switch ((arguments.RawLayout ?? "classic").ToLowerInvariant())
         {
-            case "classic": break;
+            case "classic":
+            case "plain": break;
             case "gallery": arguments.Gallery = true; break;
-            default: throw new ParameterValidationException("--layout is 'classic' or 'gallery'.");
+            default: throw new ParameterValidationException("--layout is 'plain', 'gallery', 'print' or 'wallpaper'.");
         }
         switch ((arguments.RawBackground ?? "white").ToLowerInvariant())
         {
@@ -461,12 +520,157 @@ This parameter can be set multiple times.",
             arguments.Detail = Number(arguments.RawDetail, 100, "--bar-detail is from 0 to 100.") / 100;
             arguments.RawStyles ??= CanvasPrint.Shape;
         }
-        if (!arguments.CanvasPrint || arguments.Library != null)
-            return;
-        arguments.RawStyles ??= CanvasPrint.Shape;
-        arguments.RemoveBlackBars = true;
-        arguments.ColourPreset ??= CanvasPrint.Color;
-        arguments.RawSize ??= CanvasPrint.Size;
+        if (arguments.RawBleed != null)
+            arguments.Bleed = Number(arguments.RawBleed, PrintSpec.MostBleed, $"--bleed is from 0 to {PrintSpec.MostBleed} inch.");
+
+        if (arguments.RawWallpaper != null)
+        {
+            var spec = new WallpaperSpec { Black = arguments.Oled };
+            spec.Add(arguments.RawWallpaper, WallpaperSpec.ReadMonitors);
+            if (arguments.RawQuiet != null)
+                spec.SetQuiet(arguments.RawQuiet);
+            arguments.Wallpaper = spec;
+        }
+        if (arguments.Tv)
+        {
+            arguments.TvSpec = new TvSpec { Hevc = arguments.Hevc, Black = arguments.Oled };
+            if (arguments.RawTvSeconds != null)
+                arguments.TvSpec.Seconds = Number(arguments.RawTvSeconds, 600, "--tv-seconds is from 4 to 600.");
+            if (arguments.RawTvFps != null)
+                arguments.TvSpec.Fps = (int)Number(arguments.RawTvFps, 30, "--tv-fps is 24 or 30.");
+            arguments.TvSpec.Check();
+        }
+
+        if (arguments.CanvasPrint)
+        {
+            arguments.Print = true;
+            arguments.RawStyles ??= CanvasPrint.Shape;
+            arguments.RemoveBlackBars = true;
+            arguments.ColourPreset ??= CanvasPrint.Color;
+        }
+        if (arguments.Print || arguments.Wallpaper != null || arguments.Tv)
+            arguments.RawStyles ??= "columns";
+        if (arguments.Print)
+            arguments.RawSize ??= CanvasPrint.Size;
+    }
+
+    private static PrintSpec PrintFrom(RawArguments arguments, string format)
+    {
+        var size = OutputSize.Parse(arguments.RawSize, arguments.Dpi ?? OutputSize.DefaultPrintDpi);
+        var dpi = size.Dpi ?? OutputSize.DefaultPrintDpi;
+        var spec = new PrintSpec
+        {
+            Width = (double)size.Width / dpi, Height = (double)size.Height / dpi, Dpi = dpi,
+            Bleed = arguments.Bleed, Wrap = arguments.Wrap, Format = format,
+        };
+        spec.Layout();
+        return spec;
+    }
+
+    /// <summary>--print, --wallpaper and --tv.</summary>
+    private void Export(RawArguments arguments, List<string> inputs)
+    {
+        var outputName = arguments.RawOutput?.Trim('"') ?? "";
+        var folder = Path.HasExtension(outputName) ? Path.GetDirectoryName(Path.GetFullPath(outputName)) : outputName;
+        folder = string.IsNullOrEmpty(folder) ? Environment.CurrentDirectory : folder;
+        var sources = new List<(PictureSource Source, string Name, string Input)>();
+        foreach (var input in inputs.OrderBy(x => x, NaturalStringComparer.Instance))
+        {
+            Console.WriteLine($"Processing file '{input}':");
+            var parameters = new BarCodeParameters
+            {
+                InputPath = input.Trim('"'), RemoveBlackBars = arguments.RemoveBlackBars, KeyframesOnly = arguments.Fast,
+            };
+            try
+            {
+                var range = GetRange(arguments, parameters);
+                var analysis = Analyse(arguments, parameters);
+                range ??= new FilmRange(0, analysis.Duration);
+                if (arguments.CanvasPrint && !arguments.KeepCredits)
+                {
+                    analysis = CanvasTrim.Apply(analysis, ref range, out var cuts);
+                    Console.WriteLine($"Left out (--keep-credits keeps it): {CanvasTrim.Describe(cuts)}");
+                }
+                var name = Path.GetFileNameWithoutExtension(StyleOutputPath.Get(null, parameters.InputPath, ""));
+                PosterWords words = null;
+                if (arguments.Gallery)
+                {
+                    var (title, year) = PosterText.TitleAndYear(name, arguments.Year);
+                    words = new PosterWords { Title = arguments.Heading ?? title, Year = year, Under = arguments.Subtitle, Dark = arguments.Dark };
+                }
+                foreach (var shape in arguments.Styles)
+                sources.Add((new PictureSource
+                {
+                    Analysis = analysis, Range = range, Shape = shape, Colour = arguments.Colour, KeepShape = arguments.KeepShape,
+                    BarWidth = int.TryParse(arguments.RawBarWidth, out var bar) && bar > 0 ? bar : 1,
+                    Detail = arguments.Detail, Poster = words,
+                }, name + shape.FileNameSuffix, parameters.InputPath));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error processing file '{input}': {ex.Message}\nSkipping file...");
+            }
+        }
+
+        bool Free(string path)
+        {
+            if (!File.Exists(path) || arguments.Overwrite)
+                return true;
+            Console.WriteLine($"WARNING: skipped output file '{path}' because it already exists.");
+            return false;
+        }
+
+        foreach (var (source, name, input) in sources)
+        {
+            try
+            {
+                if (arguments.Print)
+                {
+                    var extension = Path.GetExtension(outputName).ToLowerInvariant();
+                    var format = extension == ".tif" || extension == ".pdf" ? extension.Substring(1) : "png";
+                    var path = Path.HasExtension(outputName) && sources.Count == 1 ? outputName : Path.Combine(folder, $"{name}_print.{format}");
+                    var spec = PrintFrom(arguments, format);
+                    if (Free(path))
+                    {
+                        Console.WriteLine(spec.Detail(source.Analysis, source.Range, source.BarWidth).Text);
+                        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+                        spec.Export(source, path);
+                        Console.WriteLine($"File '{path}' saved successfully!");
+                    }
+                }
+                if (arguments.Wallpaper != null)
+                {
+                    foreach (var size in arguments.Wallpaper.All())
+                    {
+                        var path = Path.Combine(folder, $"{name}_{size.Name}.png");
+                        if (!Free(path))
+                            continue;
+                        Directory.CreateDirectory(folder);
+                        arguments.Wallpaper.Export(source, path, size);
+                        Console.WriteLine($"File '{path}' saved successfully!");
+                    }
+                }
+                if (arguments.Tv && Free(Path.Combine(folder, name + ".png")))
+                    Console.WriteLine($"File '{arguments.TvSpec.ExportStill(source, folder, name)}' saved successfully!");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error: {ex.Message}");
+            }
+        }
+
+        if (arguments.Tv && sources.Count > 0)
+        {
+            var path = Path.Combine(folder, (sources.Count == 1 ? sources[0].Name : arguments.Styles[0].Name) + "_loop.mp4");
+            if (Free(path))
+            {
+                Console.WriteLine("Writing the video loop...");
+                arguments.TvSpec.ExportLoop(_ffmpegWrapper.FfmpegExecutablePath, sources.Count,
+                    (i, width, height) => sources[i].Source.Render(width, height, arguments.TvSpec.Black), path);
+                Console.WriteLine($"File '{path}' saved successfully!");
+                Console.WriteLine(TvSpec.HowToPlay);
+            }
+        }
     }
 
     private static void ApplyColour(RawArguments arguments)
@@ -857,8 +1061,8 @@ This parameter can be set multiple times.",
             KeepShape = arguments.KeepShape,
             Colour = arguments.Colour,
             Source = arguments.Source,
-            CanvasTrim = !arguments.KeepCredits,
-            CanvasWrap = arguments.Wrap,
+            TrimForWall = arguments.CanvasPrint && !arguments.KeepCredits,
+            Detail = arguments.Detail,
             Gallery = arguments.Gallery,
             Dark = arguments.Dark,
             Labels = arguments.Labels,
@@ -884,15 +1088,26 @@ This parameter can be set multiple times.",
             default: throw new ParameterValidationException("--widths is 'equal' or 'runtime'.");
         }
 
-        if (arguments.CanvasPrint && arguments.RawMake == null)
-            options.Outputs = LibraryOutputs.Canvas;
+        var exports = (arguments.Print ? LibraryOutputs.Print : 0) | (arguments.Wallpaper != null ? LibraryOutputs.Wallpapers : 0)
+            | (arguments.Tv ? LibraryOutputs.Tv : 0);
+        if (arguments.Print)
+        {
+            options.Print = PrintFrom(arguments, "png");
+            options.Width = options.Height = null;
+        }
+        if (arguments.Wallpaper != null)
+            options.Wallpaper = arguments.Wallpaper;
+        if (arguments.Tv)
+            options.Tv = arguments.TvSpec;
+        if (exports != 0 && arguments.RawMake == null)
+            options.Outputs = exports;
         if (arguments.RawMake != null)
         {
             options.Outputs = LibraryOutputs.None;
             foreach (var part in arguments.RawMake.Split(','))
             {
                 if (!Enum.TryParse<LibraryOutputs>(part.Trim(), ignoreCase: true, out var output) || part.Trim().Any(char.IsDigit))
-                    throw new ParameterValidationException("--make takes strips, seasons, shows, series, singles, discs, canvas or all.");
+                    throw new ParameterValidationException("--make takes strips, seasons, shows, series, singles, discs, print, wallpapers, tv or all.");
                 options.Outputs |= output;
             }
         }
@@ -1024,14 +1239,6 @@ This parameter can be set multiple times.",
             Detail = arguments.Detail,
         };
 
-        if (arguments.CanvasPrint && !arguments.KeepCredits)
-        {
-            var range = new FilmRange(renderSettings.Start, renderSettings.End ?? analysis.Duration);
-            analysis = CanvasTrim.Apply(analysis, ref range, out var cuts);
-            renderSettings.Start = range.Start;
-            renderSettings.End = range.End;
-            Console.WriteLine($"Left out (--keep-credits keeps it): {CanvasTrim.Describe(cuts)}");
-        }
         var wrap = WrapMargin.Pixels(arguments.Wrap, arguments.Dpi);
 
         foreach (var (style, path) in outputs)
@@ -1089,6 +1296,18 @@ class RawArguments
     public string RawColour { get; set; }
     public string ColourPreset { get; set; }
     public bool CanvasPrint { get; set; }
+    public bool Print { get; set; }
+    public string RawBleed { get; set; }
+    public double Bleed { get; set; }
+    public string RawWallpaper { get; set; }
+    public WallpaperSpec Wallpaper { get; set; }
+    public string RawQuiet { get; set; }
+    public bool Oled { get; set; }
+    public bool Tv { get; set; }
+    public TvSpec TvSpec { get; set; }
+    public string RawTvSeconds { get; set; }
+    public string RawTvFps { get; set; }
+    public bool Hevc { get; set; }
     public bool KeepCredits { get; set; }
     public string RawWrap { get; set; }
     public double Wrap { get; set; }

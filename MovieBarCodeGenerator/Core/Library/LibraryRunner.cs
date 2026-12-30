@@ -1,4 +1,4 @@
-﻿//Copyright 2026 MovieBarCodeGenerator contributors
+//Copyright 2026 MovieBarCodeGenerator contributors
 
 //This file is part of MovieBarCodeGenerator.
 
@@ -18,6 +18,7 @@
 
 using MovieBarCodeGenerator.Core.Analysis;
 using MovieBarCodeGenerator.Core.Colour;
+using MovieBarCodeGenerator.Core.Export;
 using MovieBarCodeGenerator.Core.Rendering;
 using System.Collections.Generic;
 using System.Drawing;
@@ -44,8 +45,13 @@ public enum LibraryOutputs
     Singles = 16,
     /// <summary>Gallery layout: a grid of discs per season.</summary>
     Discs = 32,
-    /// <summary>A wall print per episode or film: see <see cref="CanvasPrint"/>. Not part of All.</summary>
-    Canvas = 64,
+    // The exports, none of them part of All.
+    /// <summary>A print per episode or film.</summary>
+    Print = 64,
+    /// <summary>Wallpapers per episode or film.</summary>
+    Wallpapers = 128,
+    /// <summary>A 4K still per episode or film and a video loop per season.</summary>
+    Tv = 256,
     All = Strips | Seasons | Shows | Series | Singles | Discs,
 }
 
@@ -81,12 +87,15 @@ public class LibraryOptions
     public bool RemoveRepeats { get; set; }
     /// <summary>Null to leave colours as they are.</summary>
     public ColourSettings Colour { get; set; }
-    /// <summary>Canvas prints: leave out logos and end credits.</summary>
-    public bool CanvasTrim { get; set; } = true;
-    /// <summary>Canvas prints: a mirrored margin, in inches.</summary>
-    public double CanvasWrap { get; set; }
-    /// <summary>Set for previews: how much smaller than the file a canvas print is drawn.</summary>
-    internal double PreviewScale { get; set; } = 1;
+    /// <summary>Exports: leave out logos and end credits.</summary>
+    public bool TrimForWall { get; set; }
+    /// <summary>See <see cref="RenderSettings.Detail"/>; used by the exports.</summary>
+    public double Detail { get; set; } = 1;
+    public PrintSpec Print { get; set; } = new();
+    public WallpaperSpec Wallpaper { get; set; } = new();
+    public TvSpec Tv { get; set; } = new();
+    /// <summary>Set for previews: the longest side an export is drawn with.</summary>
+    internal int PreviewSide { get; set; } = 1600;
     /// <summary>Source overrides; only its matrix, range and HDR choices are used.</summary>
     public AnalysisSettings Source { get; set; }
 
@@ -123,8 +132,8 @@ public class LibraryPicture
     internal Func<Func<LibraryItemResult, PosterFilm>, Bitmap> Draw { get; set; }
     /// <summary>Filled by Draw with 16 bit colour.</summary>
     internal List<(Rectangle Area, PixelImage Picture)> Layers { get; } = new();
-    /// <summary>Where these differ from the run's own: colour, resolution and margin of the file.</summary>
-    internal (ColourSettings Colour, int? Dpi, int Wrap)? Own { get; set; }
+    /// <summary>Set for exports, which write their own file; <see cref="Draw"/> then only previews.</summary>
+    internal Action<Func<LibraryItemResult, PosterFilm>, string, string> Write { get; set; }
     /// <summary>Filled by Draw with something to tell.</summary>
     internal string Note { get; set; }
 }
@@ -216,8 +225,7 @@ public class LibraryRunner
         var result = new AnalysisSettings
         {
             SampleCount = options.SampleCount,
-            // Bars would be black stripes on a print.
-            RemoveBlackBars = options.RemoveBlackBars || options.Outputs.HasFlag(LibraryOutputs.Canvas),
+            RemoveBlackBars = options.RemoveBlackBars,
             KeyframesOnly = options.KeyframesOnly,
         };
         result.UseSource(options.Source);
@@ -396,10 +404,22 @@ public class LibraryRunner
                 pictures.Add(picture);
             }
 
-            if (options.Outputs.HasFlag(LibraryOutputs.Canvas))
+            foreach (var pair in bases)
             {
-                foreach (var pair in bases)
-                    Add(Canvas(pair.Key, pair.Value + "_canvas.png", options));
+                foreach (var picture in Exports(group, pair.Key, pair.Value, manySeasons, options))
+                    Add(picture);
+            }
+
+            if (options.Outputs.HasFlag(LibraryOutputs.Tv))
+            {
+                var parts = group.Kind == GroupKind.Show
+                    ? seasons.Select(x => (Name: Path.Combine(folder, SeasonName(x.Key)), Items: x.Where(y => y.Error == null).ToList()))
+                    : new[] { (Name: Path.Combine(folder, SafeName(group.DisplayName)), Items: items.Where(y => y.Error == null).ToList()) };
+                foreach (var part in parts.Where(x => x.Items.Count > 0))
+                {
+                    foreach (var shape in options.Styles)
+                        Add(Loop(group, part.Items, part.Name + shape.FileNameSuffix + "_loop.mp4", shape, manySeasons, options, cancellationToken));
+                }
             }
 
             foreach (var style in options.Styles)
@@ -507,46 +527,116 @@ public class LibraryRunner
         return picture;
     }
 
-    private static LibraryPicture Canvas(LibraryItemResult result, string path, LibraryOptions options)
+    /// <summary>The picture of one film for a print, a screen or a television.</summary>
+    private static PictureSource SourceFor(
+        LibraryGroup group, LibraryItemResult result, PosterFilm film, IAnalysisRenderer shape, bool manySeasons,
+        LibraryOptions options, Action<string> note)
     {
-        var size = options.Width == null || options.Height == null || options.Gallery
-            ? OutputSize.Parse(CanvasPrint.Size, options.Dpi)
-            : new OutputSize(options.Width.Value, options.Height.Value, options.Dpi);
-        var colour = options.Colour ?? new ColourPresets("").Get(CanvasPrint.Color);
-        var wrap = WrapMargin.Pixels(options.CanvasWrap, size.Dpi);
-        var picture = new LibraryPicture
+        var analysis = film.Analysis;
+        var range = film.Range;
+        if (options.TrimForWall)
         {
-            Path = path,
-            Kind = PictureKind.Item,
-            Output = LibraryOutputs.Canvas,
-            Season = result.Item.Season,
-            Items = new[] { result },
-            Own = (colour, size.Dpi, wrap),
+            analysis = CanvasTrim.Apply(analysis, ref range, out var cuts);
+            note?.Invoke($"Cut from '{result.Item.File.RelativePath}': {CanvasTrim.Describe(cuts)}.");
+        }
+        return new PictureSource
+        {
+            Analysis = analysis,
+            Range = range,
+            Shape = shape,
+            Colour = options.Colour,
+            BarWidth = options.BarWidth,
+            KeepShape = options.KeepShape,
+            Detail = options.Detail,
+            Poster = options.Gallery ? WordsFor(group, result.Item, manySeasons, options.Dark) : null,
         };
-        picture.Signature = $"canvas|{size.Width}|{size.Height}|{size.Dpi}|{options.CanvasTrim}|{wrap}|{colour}|{Settings(options).Describe()}";
-        picture.Draw = load =>
+    }
+
+    private static PosterWords WordsFor(LibraryGroup group, LibraryItem item, bool manySeasons, bool dark)
+    {
+        var (show, showYear) = PosterText.TitleAndYear(group.Title, group.PosterYear ?? group.Year?.ToString());
+        var (title, year) = PosterText.TitleAndYear(item.Title, item.PosterYear ?? item.Year?.ToString() ?? showYear);
+        var under = group.Subtitle;
+        if (group.Kind == GroupKind.Show)
         {
-            var film = load(result);
-            var analysis = film.Analysis;
-            var range = film.Range;
-            if (options.CanvasTrim)
+            under ??= manySeasons && item.Season > 0 ? $"{show}  /  Season {item.Season}" : show;
+            title = PosterText.EpisodeName(item) ?? title;
+        }
+        return new PosterWords { Title = title, Year = year, Under = under, Dark = dark };
+    }
+
+    /// <summary>Prints, wallpapers and 4K stills of one film.</summary>
+    private static IEnumerable<LibraryPicture> Exports(
+        LibraryGroup group, LibraryItemResult result, string name, bool manySeasons, LibraryOptions options)
+    {
+        LibraryPicture Picture(string path, LibraryOutputs output, string what, int width, int height, IAnalysisRenderer shape,
+            Action<PictureSource, string> write)
+        {
+            var picture = new LibraryPicture
             {
-                analysis = Analysis.CanvasTrim.Apply(analysis, ref range, out var cuts);
-                picture.Note = $"Cut from '{result.Item.File.RelativePath}' for the canvas print: {Analysis.CanvasTrim.Describe(cuts)}.";
+                Path = path,
+                Kind = PictureKind.Item,
+                Output = output,
+                Season = result.Item.Season,
+                Items = new[] { result },
+            };
+            var words = options.Gallery ? WordsFor(group, result.Item, manySeasons, options.Dark) : null;
+            picture.Signature = $"{what}|{width}|{height}|{Describe(shape, options)}|{options.TrimForWall}|{options.Detail}"
+                + $"|{words?.Title}|{words?.Year}|{words?.Under}";
+            picture.Write = (load, target, ffmpeg) =>
+                write(SourceFor(group, result, load(result), shape, manySeasons, options, x => picture.Note = x), target);
+            // For the preview: the same proportions, small.
+            picture.Draw = load =>
+            {
+                var scale = Math.Min(1, (double)options.PreviewSide / Math.Max(width, height));
+                var source = SourceFor(group, result, load(result), shape, manySeasons, options, null);
+                return source.Render(Math.Max(16, (int)(width * scale)), Math.Max(16, (int)(height * scale))).ToBitmap();
+            };
+            return picture;
+        }
+
+        foreach (var shape in options.Styles)
+        {
+            if (options.Outputs.HasFlag(LibraryOutputs.Print))
+            {
+                var spec = options.Print;
+                var layout = spec.Layout();
+                yield return Picture($"{name}{shape.FileNameSuffix}_print.{spec.Format}", LibraryOutputs.Print,
+                    $"print|{spec.Dpi}|{spec.Bleed}|{spec.Wrap}", layout.DrawWidth, layout.DrawHeight, shape,
+                    (source, target) => spec.Export(source, target));
             }
-            var pixels = StyleCatalog.Parse(CanvasPrint.Shape)[0].Render(analysis, new RenderSettings
+            if (options.Outputs.HasFlag(LibraryOutputs.Wallpapers))
             {
-                Width = Math.Max(8, (int)Math.Round(size.Width * options.PreviewScale)),
-                Height = Math.Max(8, (int)Math.Round(size.Height * options.PreviewScale)),
-                BarWidth = options.BarWidth,
-                Start = range.Start,
-                End = range.End,
-                Colour = colour,
-            });
-            if (pixels.Deep != null)
-                picture.Layers.Add((new Rectangle(0, 0, pixels.Width, pixels.Height), pixels));
-            return pixels.ToBitmap();
-        };
+                var spec = options.Wallpaper;
+                foreach (var size in spec.All())
+                {
+                    var one = new WallpaperSpec { Quiet = spec.Quiet, QuietShare = spec.QuietShare, Black = spec.Black };
+                    one.Sizes.Add(size);
+                    yield return Picture($"{name}{shape.FileNameSuffix}_{size.Name}.png", LibraryOutputs.Wallpapers,
+                        $"wallpaper|{spec.Quiet}|{spec.QuietShare}|{spec.Black}", size.Width, size.Height, shape,
+                        (source, target) => one.Export(source, target, size));
+                }
+            }
+            if (options.Outputs.HasFlag(LibraryOutputs.Tv))
+            {
+                var spec = options.Tv;
+                yield return Picture($"{name}{shape.FileNameSuffix}_4k.png", LibraryOutputs.Tv, $"tv|{spec.Black}", spec.Width, spec.Height, shape,
+                    (source, target) => source.Render(spec.Width, spec.Height, spec.Black).Save(target, OutputSpace.Srgb));
+            }
+        }
+    }
+
+    /// <summary>A loop for the television of all the films of one season (or folder).</summary>
+    private static LibraryPicture Loop(
+        LibraryGroup group, IReadOnlyList<LibraryItemResult> items, string path, IAnalysisRenderer shape, bool manySeasons,
+        LibraryOptions options, CancellationToken cancellationToken)
+    {
+        var spec = options.Tv;
+        var picture = new LibraryPicture { Path = path, Kind = PictureKind.Season, Output = LibraryOutputs.Tv, Season = items[0].Item.Season, Items = items };
+        picture.Signature = $"loop|{spec.Width}|{spec.Height}|{spec.Seconds}|{spec.Fps}|{spec.Hevc}|{spec.Black}|{Describe(shape, options)}|{options.TrimForWall}|{options.Detail}";
+        picture.Write = (load, target, ffmpeg) => spec.ExportLoop(ffmpeg, items.Count,
+            (i, width, height) => SourceFor(group, items[i], load(items[i]), shape, manySeasons, options, null).Render(width, height, spec.Black),
+            target, cancellationToken);
         return picture;
     }
 
@@ -660,7 +750,7 @@ public class LibraryRunner
         foreach (var picture in Pictures(plan, options, results, cancellationToken))
         {
             Image(Path.Combine(options.OutputFolder, picture.Path), picture, options, summary, log, cancellationToken,
-                () => picture.Draw(result => Load(result, options, cancellationToken)));
+                result => Load(result, options, cancellationToken));
         }
     }
 
@@ -779,7 +869,7 @@ public class LibraryRunner
     private static LibraryOptions Scaled(LibraryOptions options, int maxSide)
     {
         var result = options.Copy();
-        result.PreviewScale = Math.Min(1, (double)maxSide / Math.Max(12000, options.Width ?? 0));
+        result.PreviewSide = maxSide;
         // Windows do not manage colour: previews are shown in sRGB.
         if (result.Colour != null)
         {
@@ -811,7 +901,8 @@ public class LibraryRunner
     /// </summary>
     private void Image(
         string path, LibraryPicture picture, LibraryOptions options,
-        LibrarySummary summary, Action<string> log, CancellationToken cancellationToken, Func<Bitmap> draw)
+        LibrarySummary summary, Action<string> log, CancellationToken cancellationToken,
+        Func<LibraryItemResult, PosterFilm> load)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -843,12 +934,18 @@ public class LibraryRunner
                 }
             }
 
-            picture.Layers.Clear();
-            using var bitmap = draw();
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            var own = picture.Own ?? (options.Colour, options.Dpi, 0);
-            ImageWriter.Save(bitmap, path, own.Colour, own.Dpi, picture.Layers, own.Wrap);
-            picture.Layers.Clear();
+            if (picture.Write != null)
+            {
+                picture.Write(load, path, _ffmpeg.FfmpegExecutablePath);
+            }
+            else
+            {
+                picture.Layers.Clear();
+                using var bitmap = picture.Draw(load);
+                ImageWriter.Save(bitmap, path, options.Colour, options.Dpi, picture.Layers);
+                picture.Layers.Clear();
+            }
             if (picture.Note != null)
                 log?.Invoke(picture.Note);
             Directory.CreateDirectory(Path.GetDirectoryName(record));

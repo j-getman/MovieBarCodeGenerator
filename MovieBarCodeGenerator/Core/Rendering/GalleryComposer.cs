@@ -32,6 +32,8 @@ public class GalleryLook
     public int Width { get; set; } = 2400;
     public int Height { get; set; } = 3000;
     public bool Dark { get; set; }
+    /// <summary>With <see cref="Dark"/>: pure black paper, which an OLED screen leaves unlit.</summary>
+    public bool Black { get; set; }
     /// <summary>Write each row's title under it.</summary>
     public bool Labels { get; set; }
     /// <summary>See <see cref="RenderSettings.KeepShape"/>.</summary>
@@ -42,11 +44,11 @@ public class GalleryLook
     /// <summary>Filled while drawing with 16 bit colour: what to save at full precision.</summary>
     public List<(Rectangle Area, PixelImage Picture)> Layers { get; } = new();
 
-    public Color Paper => Stored(Dark ? Color.FromArgb(12, 12, 12) : Color.White);
+    public Color Paper => Stored(PaperSource);
     public Color Ink => Stored(Dark ? Color.FromArgb(240, 240, 240) : Color.FromArgb(17, 17, 17));
     public Color Grey => Stored(Dark ? Color.FromArgb(150, 150, 150) : Color.FromArgb(120, 120, 120));
     /// <summary>The paper as the renderers take it, in sRGB.</summary>
-    internal Color PaperSource => Dark ? Color.FromArgb(12, 12, 12) : Color.White;
+    internal Color PaperSource => !Dark ? Color.White : Black ? Color.Black : Color.FromArgb(12, 12, 12);
 
     private Color Stored(Color srgb)
     {

@@ -226,7 +226,7 @@ public static class ImageWriter
         writer.Flush();
     }
 
-    private static byte[] Big(int value) => new[] { (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value };
+    internal static byte[] Big(int value) => new[] { (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value };
 
     private static byte[] Zlib(Action<Stream> write)
     {
@@ -287,7 +287,7 @@ public static class ImageWriter
         return c;
     }).ToArray();
 
-    private static void Chunk(Stream stream, string name, byte[] data)
+    internal static void Chunk(Stream stream, string name, byte[] data)
     {
         var type = Encoding.ASCII.GetBytes(name);
         var crc = 0xFFFFFFFF;

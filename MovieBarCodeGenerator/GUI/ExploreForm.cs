@@ -19,6 +19,7 @@
 using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
 using MovieBarCodeGenerator.Core.Colour;
+using MovieBarCodeGenerator.Core.Export;
 using MovieBarCodeGenerator.Core.Library;
 using MovieBarCodeGenerator.Core.Rendering;
 using System.Collections.Generic;
@@ -43,7 +44,19 @@ public class ExploreForm : Form
     private readonly Button _scan = new() { Text = "Scan", AutoSize = true };
     private readonly ComboBox _style = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
     private readonly SizePicker _size = new(WindowSize);
-    private readonly CheckBox _gallery = new() { Text = "Gallery poster", AutoSize = true };
+    private readonly ComboBox _layout = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 105 };
+    private readonly ComboBox _color = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private const int PlainLayout = 0, GalleryLayout = 1, PrintLayout = 2, WallpaperLayout = 3;
+    private const string AsFilmed = "As filmed", CustomColor = "Custom";
+    private readonly Button _print = new() { Text = "Print...", AutoSize = true, Enabled = false };
+    private readonly Button _wallpaper = new() { Text = "Wallpaper...", AutoSize = true, Enabled = false };
+    private readonly Button _tv = new() { Text = "For a TV...", AutoSize = true, Enabled = false };
+    private PrintSpec _printSpec = new();
+    private WallpaperSpec _wallpaperSpec = new();
+    private TvSpec _tvSpec = new();
+    private int _samples = AnalysisSettings.DefaultSampleCount;
+    private bool _choosingColor;
+    private bool Gallery => _layout.SelectedIndex == GalleryLayout;
     private readonly CheckBox _dark = new() { Text = "Black", AutoSize = true, Enabled = false };
     private readonly TextBox _title = new() { Width = 150, Enabled = false };
     private readonly TextBox _year = new() { Width = 45, Enabled = false };
@@ -55,7 +68,7 @@ public class ExploreForm : Form
     private readonly CheckBox _keepShape = new() { Text = "Keep the changing shape", AutoSize = true, Enabled = false };
     private readonly CheckBox _fast = new() { Text = "Fast (keyframes)", AutoSize = true };
     private readonly CheckBox _skipCredits = new() { Text = "Skip credits", AutoSize = true };
-    private readonly Button _colourButton = new() { Text = "Color...", AutoSize = true };
+    private readonly Button _colourButton = new() { Text = "Adjust color...", AutoSize = true };
     private ColourForm _colour;
     private readonly Button _compare = new() { Text = "Compare with...", AutoSize = true, Enabled = false };
     private bool _rendering, _renderAgain;
@@ -104,18 +117,24 @@ public class ExploreForm : Form
         toolbar.SetFlowBreak(_fast, true);
         toolbar.Controls.AddRange(new Control[]
         {
-            Caption("Style:"), _style,
+            Caption("Shape:"), _style,
+            Caption("Color:"), _color,
+            Caption("Layout:"), _layout,
             Caption("Save size:"), _size,
             Caption("Bar width:"), _barWidth,
             Caption("Trim start:"), _trimStart,
             Caption("end:"), _trimEnd,
-            _skipCredits, _keepShape, _colourButton, _save, _compare,
+            _skipCredits, _keepShape, _colourButton, _save, _print, _wallpaper, _tv, _compare,
         });
         toolbar.SetFlowBreak(_compare, true);
-        toolbar.Controls.AddRange(new Control[] { _gallery, _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
+        toolbar.Controls.AddRange(new Control[] { _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
         toolbar.SetFlowBreak(_under, true);
         toolbar.Controls.AddRange(new Control[] { _canvas, _canvasTrim, Caption("Bar detail (Smooth):"), _detail, Caption("Wrap margin (in):"), _wrap });
 
+        _layout.Items.AddRange(new object[] { "Plain", "Gallery poster", "Print", "Wallpaper" });
+        _layout.SelectedIndex = PlainLayout;
+        FillColors();
+        _color.SelectedIndex = 0;
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(4) };
         bottom.Controls.Add(_status);
         bottom.Controls.Add(_frame);
@@ -129,12 +148,25 @@ public class ExploreForm : Form
 
         _browse.Click += (s, e) => BrowseInput();
         _scan.Click += async (s, e) => await ScanOrCancel();
-        _save.Click += async (s, e) => await SavePicture();
+        _save.Click += async (s, e) =>
+        {
+            if (_layout.SelectedIndex == PrintLayout)
+                await PrintPicture();
+            else if (_layout.SelectedIndex == WallpaperLayout)
+                await ExportWallpapers();
+            else
+                await SavePicture();
+        };
         _colourButton.Click += (s, e) => ShowColour();
         _compare.Click += async (s, e) => await Compare();
         _style.SelectedIndexChanged += async (s, e) => await Restyle();
         _size.Changed += async (s, e) => await Restyle();
-        _gallery.CheckedChanged += async (s, e) => await ToggleGallery();
+        _layout.SelectedIndexChanged += async (s, e) => await ToggleLayout();
+        _color.DropDown += (s, e) => FillColors();
+        _color.SelectedIndexChanged += (s, e) => ChooseColor();
+        _print.Click += async (s, e) => await PrintPicture();
+        _wallpaper.Click += async (s, e) => await ExportWallpapers();
+        _tv.Click += async (s, e) => await ExportTv();
         _dark.CheckedChanged += async (s, e) => await Restyle();
         _title.TextChanged += async (s, e) => await Restyle();
         _year.TextChanged += async (s, e) => await Restyle();
@@ -156,14 +188,63 @@ public class ExploreForm : Form
 
     private IAnalysisRenderer SelectedStyle => StyleCatalog.All[_style.SelectedIndex];
 
+    private void EnsureColour()
+    {
+        if (_colour != null)
+            return;
+        _colour = new ColourForm(new ColourPresets(), _ffmpeg.HasFilter("libplacebo"));
+        _colour.Changed += async (s, e) => { NameColor(); await Restyle(); };
+        _colour.Location = new Point(Math.Max(0, Right - _colour.Width), Top + 60);
+    }
+
+    private void FillColors()
+    {
+        _choosingColor = true;
+        var chosen = (string)_color.SelectedItem;
+        _color.Items.Clear();
+        _color.Items.Add(AsFilmed);
+        _color.Items.AddRange(new ColourPresets().Names.Cast<object>().ToArray());
+        _color.Items.Add(CustomColor);
+        if (chosen != null && _color.Items.Contains(chosen))
+            _color.SelectedItem = chosen;
+        _choosingColor = false;
+    }
+
+    /// <summary>A color from the list, for whatever shape is chosen.</summary>
+    private void ChooseColor()
+    {
+        if (_choosingColor)
+            return;
+        var name = (string)_color.SelectedItem;
+        if (name == CustomColor)
+        {
+            ShowColour();
+            return;
+        }
+        EnsureColour();
+        _choosingColor = true;
+        _colour.Show(name == AsFilmed ? new ColourSettings() : new ColourPresets().Get(name) ?? new ColourSettings());
+        _choosingColor = false;
+    }
+
+    /// <summary>After the sliders moved, say which color this is now.</summary>
+    private void NameColor()
+    {
+        if (_choosingColor)
+            return;
+        var text = _colour.Settings.ToString();
+        var presets = new ColourPresets();
+        _choosingColor = true;
+        FillColors();
+        _choosingColor = true;
+        var name = text.Length == 0 ? AsFilmed : presets.Names.FirstOrDefault(x => presets.Get(x).ToString() == text) ?? CustomColor;
+        _color.SelectedItem = name;
+        _choosingColor = false;
+    }
+
     private void ShowColour()
     {
-        if (_colour == null)
-        {
-            _colour = new ColourForm(new ColourPresets(), _ffmpeg.HasFilter("libplacebo"));
-            _colour.Changed += async (s, e) => await Restyle();
-            _colour.Location = new Point(Math.Max(0, Right - _colour.Width), Top + 60);
-        }
+        EnsureColour();
         if (!_colour.Visible)
             _colour.Show(this);
         _colour.Activate();
@@ -177,13 +258,13 @@ public class ExploreForm : Form
         var rescan = _analysis != null && !_scannedCropped;
         _crop.Checked = true;
         _style.SelectedIndex = StyleCatalog.All.ToList().FindIndex(x => x.Name == CanvasPrint.Shape);
-        _gallery.Checked = false;
+        _layout.SelectedIndex = PrintLayout;
         _size.Choice = CanvasPrint.Size;
         _barWidth.Value = 1;
         _keepShape.Checked = false;
         _canvasTrim.Checked = true;
-        ShowColour();
-        _colour.Show(new ColourPresets().Get(CanvasPrint.Color));
+        _color.SelectedItem = CanvasPrint.Color;
+        _printSpec = new PrintSpec();
         if (rescan || _analysis == null && _input.Text.Trim().Length > 0)
             await ScanOrCancel();
         else
@@ -214,7 +295,7 @@ public class ExploreForm : Form
             return;
         }
 
-        var settings = new AnalysisSettings { RemoveBlackBars = _crop.Checked, KeyframesOnly = _fast.Checked };
+        var settings = new AnalysisSettings { RemoveBlackBars = _crop.Checked, KeyframesOnly = _fast.Checked, SampleCount = _samples };
         try
         {
             settings.UseSource(_colour?.Source);
@@ -250,7 +331,7 @@ public class ExploreForm : Form
             _analysedPath = path;
             _scannedCropped = settings.RemoveBlackBars;
             _colour?.Scanned();
-            _save.Enabled = _compare.Enabled = true;
+            _save.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = true;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
             _title.Text = title;
             _year.Text = year ?? "";
@@ -299,19 +380,23 @@ public class ExploreForm : Form
     private OutputSize TargetSize() => _size.Value;
 
     /// <summary>Posters are upright: swap the screen size for a 4:5 sheet and back.</summary>
-    private async Task ToggleGallery()
+    private async Task ToggleLayout()
     {
-        _dark.Enabled = _title.Enabled = _year.Enabled = _under.Enabled = _gallery.Checked;
-        if (_gallery.Checked && _size.Choice == WindowSize)
+        _dark.Enabled = _title.Enabled = _year.Enabled = _under.Enabled = Gallery;
+        if (Gallery && (_size.Choice == WindowSize || _size.Choice == CanvasPrint.Size))
             _size.Choice = "4x5";
-        else if (!_gallery.Checked && _size.Choice == "4x5")
+        else if (!Gallery && _size.Choice == "4x5")
             _size.Choice = WindowSize;
+        if (_layout.SelectedIndex == PrintLayout && _size.Choice == WindowSize)
+            _size.Choice = CanvasPrint.Size;
+        else if (_layout.SelectedIndex != PrintLayout && _size.Choice == CanvasPrint.Size)
+            _size.Choice = Gallery ? "4x5" : WindowSize;
         await Restyle();
     }
 
     /// <summary>The words and paper of a poster, taken on the window's thread; null for a plain picture.</summary>
     private (string Title, string Year, string Under, bool Dark)? Poster() =>
-        _gallery.Checked ? (_title.Text, _year.Text, _under.Text, _dark.Checked) : null;
+        Gallery ? (_title.Text, _year.Text, _under.Text, _dark.Checked) : null;
 
     private static Bitmap Draw(
         MovieAnalysis analysis, IAnalysisRenderer style, Size size, int barWidth, FilmRange range,
@@ -518,6 +603,123 @@ public class ExploreForm : Form
                 _scan.Text = "Scan";
                 _compare.Enabled = true;
             }
+        }
+    }
+
+    /// <summary>What is on screen, ready to be drawn at any size.</summary>
+    private PictureSource CurrentSource()
+    {
+        var analysis = _analysis;
+        var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
+        if (_canvasTrim.Checked)
+            analysis = CanvasTrim.Apply(analysis, ref range, out _);
+        return new PictureSource
+        {
+            Analysis = analysis,
+            Range = range,
+            Shape = SelectedStyle,
+            Colour = _colour?.Settings.OrNull(),
+            BarWidth = (int)_barWidth.Value,
+            Detail = (double)_detail.Value / 100,
+            KeepShape = _keepShape.Checked,
+            Poster = Gallery ? new PosterWords { Title = _title.Text, Year = _year.Text, Under = _under.Text, Dark = _dark.Checked } : null,
+        };
+    }
+
+    private async Task PrintPicture()
+    {
+        if (_analysis == null || _scanCancellation != null)
+            return;
+        try
+        {
+            var source = CurrentSource();
+            using var dialog = new PrintForm(_printSpec, Gallery, source.Analysis, source.Range, source.BarWidth);
+            var answer = dialog.ShowDialog(this);
+            if (answer == DialogResult.Retry && dialog.FinerScan is { } samples)
+            {
+                _samples = samples;
+                await ScanOrCancel();
+                return;
+            }
+            if (answer != DialogResult.OK)
+                return;
+            _printSpec = dialog.Spec;
+            var format = _printSpec.Format;
+            using var save = new SaveFileDialog
+            {
+                DefaultExt = "." + format,
+                Filter = $"{format.ToUpperInvariant()}|*.{format}",
+                FileName = Path.GetFileNameWithoutExtension(_analysedPath) + SelectedStyle.FileNameSuffix + "_print." + format,
+                OverwritePrompt = true,
+            };
+            if (save.ShowDialog(this) != DialogResult.OK)
+                return;
+            var (spec, path) = (_printSpec, save.FileName);
+            await Export("Drawing the print...", () => { spec.Export(source, path); return $"Saved '{path}'."; });
+        }
+        catch (ParameterValidationException ex)
+        {
+            _status.Text = ex.Message;
+        }
+    }
+
+    private string ChooseFolder()
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+        };
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+    }
+
+    private async Task ExportWallpapers()
+    {
+        if (_analysis == null)
+            return;
+        using var dialog = new WallpaperForm(_wallpaperSpec, "Save...");
+        if (dialog.ShowDialog(this) != DialogResult.OK || ChooseFolder() is not { } folder)
+            return;
+        var spec = _wallpaperSpec = dialog.Spec;
+        var source = CurrentSource();
+        var name = Path.GetFileNameWithoutExtension(_analysedPath) + SelectedStyle.FileNameSuffix;
+        await Export("Drawing wallpapers...", () => $"Saved {spec.Export(source, folder, name).Count} images in '{folder}'.");
+    }
+
+    private async Task ExportTv()
+    {
+        if (_analysis == null)
+            return;
+        using var dialog = new TvForm(_tvSpec, "Save...");
+        if (dialog.ShowDialog(this) != DialogResult.OK || ChooseFolder() is not { } folder)
+            return;
+        var spec = _tvSpec = dialog.Spec;
+        var source = CurrentSource();
+        var name = Path.GetFileNameWithoutExtension(_analysedPath) + SelectedStyle.FileNameSuffix;
+        var ffmpeg = _ffmpeg.FfmpegExecutablePath;
+        await Export("Writing the still and the loop for the TV...", () =>
+        {
+            spec.ExportStill(source, folder, name);
+            spec.ExportLoop(ffmpeg, 1, (i, width, height) => source.Render(width, height, spec.Black), Path.Combine(folder, name + "_loop.mp4"));
+            return $"Saved the still and the loop in '{folder}'. {TvSpec.HowToPlay}";
+        });
+    }
+
+    private async Task Export(string doing, Func<string> work)
+    {
+        _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _save.Enabled = false;
+        _status.Text = doing;
+        try
+        {
+            var done = await Task.Run(work);
+            _status.Text = done;
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Unable to save: " + ex.Message;
+        }
+        finally
+        {
+            _print.Enabled = _wallpaper.Enabled = _tv.Enabled = _save.Enabled = true;
         }
     }
 

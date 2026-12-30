@@ -135,6 +135,14 @@
     <Compile Include="Core\Analysis\CanvasTrim.cs" />
     <Compile Include="Core\Rendering\WrapMargin.cs" />
     <Compile Include="Core\Rendering\CanvasPrint.cs" />
+    <Compile Include="Core\Export\Raster.cs" />
+    <Compile Include="Core\Export\PictureSource.cs" />
+    <Compile Include="Core\Export\PrintExport.cs" />
+    <Compile Include="Core\Export\Wallpapers.cs" />
+    <Compile Include="Core\Export\TvExport.cs" />
+    <Compile Include="GUI\ExportForms.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Core\FfmpegWrapper.cs" />
     <Compile Include="Core\ImageStreamProcessor.cs" />
     <Compile Include="GUI\MainForm.cs">

@@ -19,6 +19,7 @@
 using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
 using MovieBarCodeGenerator.Core.Colour;
+using MovieBarCodeGenerator.Core.Export;
 using MovieBarCodeGenerator.Core.Library;
 using MovieBarCodeGenerator.Core.Rendering;
 using System.Collections.Generic;
@@ -46,7 +47,15 @@ public class LibraryForm : Form
     private readonly ComboBox _style = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
     private readonly SizePicker _size = new(AutomaticSize);
     private const string AutomaticSize = "Automatic";
-    private readonly CheckBox _gallery = Option("Gallery posters", false);
+    private readonly ComboBox _layout = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 105 };
+    private const int GalleryLayout = 1, PrintLayout = 2, WallpaperLayout = 3;
+    private readonly Button _exportSettings = new() { Text = "Print or wallpaper settings...", AutoSize = true };
+    private readonly CheckBox _tv = Option("For a TV (4K stills and loops)", false);
+    private readonly Button _tvSettings = new() { Text = "TV settings...", AutoSize = true };
+    private readonly Button _canvasPrint = new() { Text = "Canvas print", AutoSize = true };
+    private PrintSpec _printSpec = new();
+    private WallpaperSpec _wallpaperSpec = DefaultWallpapers();
+    private TvSpec _tvSpec = new();
     private readonly CheckBox _dark = Option("Black", false);
     private readonly CheckBox _labels = Option("Labels", false);
     private readonly CheckBox _keepShape = Option("Keep the changing shape", false);
@@ -61,7 +70,6 @@ public class LibraryForm : Form
     private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 250 };
     private int _previewVersion;
     private readonly CheckBox _strips = Option("Strips", true);
-    private readonly CheckBox _canvas = Option("Canvas prints", false);
     private readonly CheckBox _canvasTrim = Option("Trim logos and credits", true);
     private readonly CheckBox _seasons = Option("Season sheets", true);
     private readonly CheckBox _shows = Option("Show posters", true);
@@ -105,6 +113,8 @@ public class LibraryForm : Form
         _style.Items.AddRange(StyleCatalog.All.Select(x => (object)x.DisplayName).ToArray());
         _style.SelectedIndex = 0;
 
+        _layout.Items.AddRange(new object[] { "Plain", "Gallery poster", "Print", "Wallpaper" });
+        _layout.SelectedIndex = 0;
         Control Caption(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(6, 7, 0, 0) };
         FlowLayoutPanel Row(params Control[] controls)
         {
@@ -117,8 +127,8 @@ public class LibraryForm : Form
         {
             Row(Caption("Media folder:"), _folder, _browse, _find),
             Row(Caption("Save images to:"), _output, _browseOutput),
-            Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional, _canvas, _canvasTrim),
-            Row(_gallery, _dark, _labels, _singles, _discs, Caption("Color preset:"), _preset),
+            Row(Caption("Shape:"), _style, Caption("Color:"), _preset, Caption("Layout:"), _layout, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional),
+            Row(_dark, _labels, _singles, _discs, _canvasPrint, _exportSettings, _canvasTrim, _tv, _tvSettings),
             Row(_crop, _keepShape, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
         var edit = Row(_up, _down, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,
@@ -161,9 +171,18 @@ public class LibraryForm : Form
         _year.Leave += (s, e) => SaveWords(_year, "year");
         _subtitle.Leave += (s, e) => SaveWords(_subtitle, "subtitle");
         _keepRepeats.Click += (s, e) => SaveKeepRepeats();
-        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats, _keepShape, _canvas, _canvasTrim })
+        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _tv, _dark, _labels, _singles, _discs, _repeats, _keepShape, _canvasTrim })
             box.CheckedChanged += (s, e) => { EnableOptions(); QueuePreview(); };
         _style.SelectedIndexChanged += (s, e) => QueuePreview();
+        _layout.SelectedIndexChanged += (s, e) => { EnableOptions(); QueuePreview(); };
+        _exportSettings.Click += (s, e) => ShowExportSettings();
+        _tvSettings.Click += (s, e) =>
+        {
+            using var dialog = new TvForm(_tvSpec, "OK");
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                _tvSpec = dialog.Spec;
+        };
+        _canvasPrint.Click += (s, e) => ChooseCanvasPrint();
         _preset.Items.Add(NoPreset);
         _preset.SelectedIndex = 0;
         _preset.DropDown += (s, e) => FillPresets();
@@ -422,12 +441,13 @@ public class LibraryForm : Form
 
     private void EnableOptions()
     {
-        _canvasTrim.Enabled = _canvas.Checked;
-        // Bars would be black stripes on a print.
-        _crop.Enabled = !_canvas.Checked;
-        if (_canvas.Checked)
-            _crop.Checked = true;
-        _dark.Enabled = _labels.Enabled = _singles.Enabled = _discs.Enabled = _gallery.Checked;
+        var export = _layout.SelectedIndex >= PrintLayout;
+        _exportSettings.Enabled = export;
+        _canvasTrim.Enabled = export || _tv.Checked;
+        _tvSettings.Enabled = _tv.Checked;
+        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional })
+            box.Enabled = !export;
+        _dark.Enabled = _labels.Enabled = _singles.Enabled = _discs.Enabled = _layout.SelectedIndex == GalleryLayout;
         _keepRepeats.Enabled = _repeats.Checked && SelectedGroup()?.Kind == GroupKind.Show;
     }
 
@@ -517,17 +537,58 @@ public class LibraryForm : Form
         _preset.SelectedItem = _preset.Items.Contains(chosen) ? chosen : NoPreset;
     }
 
+    private static WallpaperSpec DefaultWallpapers()
+    {
+        var spec = new WallpaperSpec();
+        spec.Sizes.Add(WallpaperSpec.Presets.First(x => x.Name == "4k"));
+        return spec;
+    }
+
+    /// <summary>A canvas print is a choice of shape, color and layout; all three stay changeable.</summary>
+    private void ChooseCanvasPrint()
+    {
+        _style.SelectedIndex = StyleCatalog.All.ToList().FindIndex(x => x.Name == CanvasPrint.Shape);
+        FillPresets();
+        _preset.SelectedItem = CanvasPrint.Color;
+        _layout.SelectedIndex = PrintLayout;
+        _printSpec = new PrintSpec();
+        _crop.Checked = true;
+        _canvasTrim.Checked = true;
+    }
+
+    private void ShowExportSettings()
+    {
+        if (_layout.SelectedIndex == PrintLayout)
+        {
+            using var dialog = new PrintForm(_printSpec, false);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                _printSpec = dialog.Spec;
+        }
+        else if (_layout.SelectedIndex == WallpaperLayout)
+        {
+            using var dialog = new WallpaperForm(_wallpaperSpec, "OK");
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                _wallpaperSpec = dialog.Spec;
+        }
+        QueuePreview();
+    }
+
     private LibraryOptions Options()
     {
         var options = new LibraryOptions
         {
             Styles = new[] { StyleCatalog.All[_style.SelectedIndex] },
-            Outputs = (_strips.Checked ? LibraryOutputs.Strips : 0) | (_seasons.Checked ? LibraryOutputs.Seasons : 0)
-                | (_shows.Checked ? LibraryOutputs.Shows : 0) | (_series.Checked ? LibraryOutputs.Series : 0)
-                | (_singles.Checked ? LibraryOutputs.Singles : 0) | (_discs.Checked ? LibraryOutputs.Discs : 0)
-                | (_canvas.Checked ? LibraryOutputs.Canvas : 0),
-            CanvasTrim = _canvasTrim.Checked,
-            Gallery = _gallery.Checked,
+            Outputs = (_layout.SelectedIndex == PrintLayout ? LibraryOutputs.Print
+                    : _layout.SelectedIndex == WallpaperLayout ? LibraryOutputs.Wallpapers
+                    : (_strips.Checked ? LibraryOutputs.Strips : 0) | (_seasons.Checked ? LibraryOutputs.Seasons : 0)
+                        | (_shows.Checked ? LibraryOutputs.Shows : 0) | (_series.Checked ? LibraryOutputs.Series : 0)
+                        | (_singles.Checked ? LibraryOutputs.Singles : 0) | (_discs.Checked ? LibraryOutputs.Discs : 0))
+                | (_tv.Checked ? LibraryOutputs.Tv : 0),
+            TrimForWall = _canvasTrim.Checked && (_tv.Checked || _layout.SelectedIndex >= PrintLayout),
+            Print = _printSpec,
+            Wallpaper = _wallpaperSpec,
+            Tv = _tvSpec,
+            Gallery = _layout.SelectedIndex == GalleryLayout,
             Dark = _dark.Checked,
             Labels = _labels.Checked,
             KeepShape = _keepShape.Checked,
