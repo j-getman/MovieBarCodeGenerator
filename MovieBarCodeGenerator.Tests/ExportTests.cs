@@ -161,7 +161,7 @@ public class ExportTests
         var ffmpeg = Path.Combine(TestContext.CurrentContext.TestDirectory, "../../ffmpeg.exe");
         if (!File.Exists(ffmpeg))
             Assert.Ignore("ffmpeg.exe is missing.");
-        spec.ExportLoop(ffmpeg, 2, (i, width, height) => Source().Render(width, height), path);
+        spec.ExportLoop(ffmpeg, 5, (i, width, height) => Source().Render(width, height), path);
         Assert.That(new FileInfo(path).Length, Is.GreaterThan(1000));
         Assert.That(File.Exists(path + ".part"), Is.False);
     }

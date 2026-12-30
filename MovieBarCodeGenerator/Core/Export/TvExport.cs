@@ -123,16 +123,18 @@ public class TvSpec
             throw new ParameterValidationException("There is nothing to make a video of.");
 
         // Only two pictures are ever needed at once.
-        var cache = new Dictionary<int, Raster>();
+        // The one used longest ago goes first.
+        var cache = new List<(int Index, Raster Picture)>();
         Raster Still(int i)
         {
-            if (!cache.TryGetValue(i, out var result))
-            {
-                if (cache.Count > 1)
-                    cache.Remove(cache.Keys.First(x => x != 0 && x != i - 1));
-                cache[i] = result = render(i, Width + 2 * Drift, Height);
-            }
-            return result;
+            var at = cache.FindIndex(x => x.Index == i);
+            var entry = at >= 0 ? cache[at] : (i, render(i, Width + 2 * Drift, Height));
+            if (at >= 0)
+                cache.RemoveAt(at);
+            else if (cache.Count > 1)
+                cache.RemoveAt(0);
+            cache.Add(entry);
+            return entry.Item2;
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
