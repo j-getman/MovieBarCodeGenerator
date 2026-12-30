@@ -64,6 +64,7 @@
     <Compile Include="..\MovieBarCodeScreensaver\SaverSettings.cs" />
     <Compile Include="ExportTests.cs" />
     <Compile Include="CanvasTests.cs" />
+    <Compile Include="MatchTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\MovieBarCodeGenerator\MovieBarCodeGenerator.csproj">

@@ -150,6 +150,7 @@ public class ColourForm : Form
                 Depth = _depth.SelectedIndex == 1 ? 16 : 8,
                 Adapt = _adapt.Checked,
                 Pivot = _pivot,
+                HdrWhite = _hdrWhite,
             };
             foreach (var pair in _sliders)
                 result.Set(pair.Key, pair.Value.Box.Value.ToString(CultureInfo.InvariantCulture));
@@ -192,6 +193,8 @@ public class ColourForm : Form
         }
     }
 
+    private int _hdrWhite;
+
     public void Scanned() => _rescan.Visible = false;
 
     private void Move(Action other)
@@ -219,6 +222,12 @@ public class ColourForm : Form
         _depth.SelectedIndex = settings.Depth == 16 ? 1 : 0;
         _adapt.Checked = settings.Adapt;
         _pivot = settings.Pivot;
+        // A preset made by matching an HDR copy brings its HDR brightness, and takes it away again.
+        if (settings.HdrWhite != 0)
+            _white.Text = settings.HdrWhite.ToString(CultureInfo.InvariantCulture);
+        else if (_hdrWhite != 0 && _white.Text == _hdrWhite.ToString(CultureInfo.InvariantCulture))
+            _white.Text = "";
+        _hdrWhite = settings.HdrWhite;
         _filling = false;
         Notify();
     }

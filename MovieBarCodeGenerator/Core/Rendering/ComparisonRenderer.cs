@@ -49,6 +49,7 @@ public static class ComparisonRenderer
                 BarWidth = 1,
                 Start = 0,
                 End = file.Analysis.Duration,
+                Colour = file.Colour,
             };
             using var picture = style.Render(file.Analysis, settings).ToBitmap();
             graphics.DrawImage(picture, new Rectangle(0, top + label, picture.Width, picture.Height));

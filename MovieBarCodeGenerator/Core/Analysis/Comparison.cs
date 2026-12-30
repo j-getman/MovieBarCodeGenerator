@@ -15,6 +15,7 @@
 //You should have received a copy of the GNU General Public License
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+using MovieBarCodeGenerator.Core.Colour;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -74,6 +75,9 @@ public class ColorTags
 public class ComparedFile
 {
     public string Name { get; set; }
+    public string Path { get; set; }
+    /// <summary>Color settings this copy is shown with; null for as filmed.</summary>
+    public ColourSettings Colour { get; set; }
     public MovieAnalysis Analysis { get; set; }
     public ColorTags Tags { get; set; } = new ColorTags();
 }
@@ -91,7 +95,7 @@ public class PictureStats
     /// <summary>The level (0 to 255) that only one pixel in two hundred is darker than.</summary>
     public int BlackLevel { get; private set; }
 
-    public static PictureStats Of(MovieAnalysis analysis)
+    public static PictureStats Of(MovieAnalysis analysis, ColourSettings colour = null)
     {
         double lightness = 0, squares = 0, chroma = 0, warmth = 0;
         var levels = new long[256];
@@ -101,9 +105,10 @@ public class PictureStats
             var pixels = sample.Thumbnail;
             for (int i = 0; i + 2 < pixels.Length; i += 3)
             {
-                ColorSpaces.ToOklab(
-                    ColorSpaces.ToLinear(pixels[i]), ColorSpaces.ToLinear(pixels[i + 1]), ColorSpaces.ToLinear(pixels[i + 2]),
-                    out var l, out var a, out var b);
+                double red = ColorSpaces.ToLinear(pixels[i]), green = ColorSpaces.ToLinear(pixels[i + 1]), blue = ColorSpaces.ToLinear(pixels[i + 2]);
+                if (colour != null)
+                    Grade.Apply(colour, ref red, ref green, ref blue);
+                ColorSpaces.ToOklab(red, green, blue, out var l, out var a, out var b);
                 lightness += l;
                 squares += l * l;
                 chroma += Math.Sqrt(a * a + b * b);
@@ -188,8 +193,8 @@ public static class Comparison
 
     public static string Report(ComparedFile first, ComparedFile second)
     {
-        var a = PictureStats.Of(first.Analysis);
-        var b = PictureStats.Of(second.Analysis);
+        var a = PictureStats.Of(first.Analysis, first.Colour);
+        var b = PictureStats.Of(second.Analysis, second.Colour);
         var text = new StringBuilder();
         text.AppendLine("A: " + first.Name);
         text.AppendLine("B: " + second.Name);

@@ -305,6 +305,17 @@ public class ExploreForm : Form
             _status.Text = ex.Message;
             return;
         }
+        // What was saved for this film by matching its copies; a choice made now comes first.
+        ColourSettings saved = null;
+        try
+        {
+            saved = new FilmSettings().Get(path);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+        {
+        }
+        if (saved is { HdrWhite: > 0 } && settings.ReferenceWhite == null)
+            settings.ReferenceWhite = saved.HdrWhite;
         var cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
         _scan.Text = "Cancel";
@@ -330,6 +341,18 @@ public class ExploreForm : Form
             _analysis = analysis;
             _analysedPath = path;
             _scannedCropped = settings.RemoveBlackBars;
+            if (saved != null && (string)_color.SelectedItem == AsFilmed)
+            {
+                EnsureColour();
+                _choosingColor = true;
+                _colour.Show(saved);
+                _choosingColor = false;
+                NameColor();
+            }
+            else
+            {
+                saved = null;
+            }
             _colour?.Scanned();
             _save.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = true;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
@@ -338,6 +361,7 @@ public class ExploreForm : Form
             _keepShape.Enabled = analysis.ChangesShape;
             _status.Text = $"Scanned {FormatTime(analysis.Duration)}{(earlier ? " again, as this version reads it differently" : "")}. "
                 + (analysis.Warning != null ? "Warning: " + analysis.Warning + " " : "")
+                + (saved != null ? $"Using the match saved for this film ({saved}). " : "")
                 + (Shapes.Note(analysis) ?? "Styles and sizes now change without decoding again.");
         }
         catch (OperationCanceledException)
@@ -576,6 +600,7 @@ public class ExploreForm : Form
                 var settings = new AnalysisSettings { RemoveBlackBars = true, KeyframesOnly = fast };
                 return new ComparedFile
                 {
+                    Path = path,
                     Name = Path.GetFileName(path),
                     Analysis = new AnalysisProvider(_ffmpeg, _cache).GetAnalysis(path, settings, cancellation.Token),
                     Tags = _ffmpeg.GetMediaInfo(path, cancellation.Token).Tags,
@@ -584,7 +609,8 @@ public class ExploreForm : Form
             if (IsDisposed)
                 return;
             _status.Text = "Compared.";
-            new CompareForm(files[0], files[1], style).Show(this);
+            new CompareForm(files[0], files[1], style, (path, white, token) => new AnalysisProvider(_ffmpeg, _cache)
+                .GetAnalysis(path, new AnalysisSettings { RemoveBlackBars = true, KeyframesOnly = fast, ReferenceWhite = white }, token)).Show(this);
         }
         catch (OperationCanceledException)
         {

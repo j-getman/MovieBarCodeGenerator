@@ -701,6 +701,8 @@ This parameter can be set multiple times.",
                 text = preset + (text == null ? "" : "," + (presets.Get(text.Trim())?.ToString() ?? text));
             }
             arguments.Colour = presets.Resolve(text).OrNull();
+            if (arguments.Colour is { HdrWhite: > 0 } && arguments.Source.ReferenceWhite == null)
+                arguments.Source.ReferenceWhite = arguments.Colour.HdrWhite;
         }
 
         // Colour and source choices only exist for what is drawn from a scan.

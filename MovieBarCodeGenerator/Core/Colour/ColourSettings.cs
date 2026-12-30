@@ -54,6 +54,8 @@ public class ColourSettings
     public double Pivot { get; set; } = 50;
     /// <summary>Fit lift, punch and saturation to each film; see <see cref="CanvasLook"/>.</summary>
     public bool Adapt { get; set; }
+    /// <summary>HDR brightness in nits that goes with these colors, or 0. Takes effect at the next scan of an HDR film.</summary>
+    public int HdrWhite { get; set; }
 
     public ColourFrom From { get; set; }
     public MixSpace Mix { get; set; }
@@ -128,6 +130,9 @@ public class ColourSettings
             case "adapt":
                 Adapt = Choice(("on", true), ("off", false));
                 return;
+            case "hdrwhite":
+                HdrWhite = int.TryParse(value, out var nits) && nits >= 100 && nits <= 400 ? nits : throw Bad("nits from 100 to 400");
+                return;
             case "pivot":
                 Pivot = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var pivot) && pivot >= 5 && pivot <= 95
                     ? pivot : throw Bad("a number from 5 to 95");
@@ -136,7 +141,7 @@ public class ColourSettings
 
         var slider = Sliders.FirstOrDefault(x => x.Key == key.ToLowerInvariant());
         if (slider.Key == null)
-            throw new ParameterValidationException($"Unknown color setting '{key}'. Known: {string.Join(", ", Sliders.Select(x => x.Key))}, from, mix, space, depth, pivot, adapt.");
+            throw new ParameterValidationException($"Unknown color setting '{key}'. Known: {string.Join(", ", Sliders.Select(x => x.Key))}, from, mix, space, depth, pivot, adapt, hdrwhite.");
         if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !(Math.Abs(number) <= slider.Limit))
             throw Bad($"a number from {-slider.Limit} to {slider.Limit}");
         switch (slider.Key)
@@ -189,6 +194,8 @@ public class ColourSettings
             parts.Add("pivot=" + Pivot.ToString("0.###", CultureInfo.InvariantCulture));
         if (Adapt)
             parts.Add("adapt=on");
+        if (HdrWhite != 0)
+            parts.Add("hdrwhite=" + HdrWhite);
         return string.Join(",", parts);
     }
 }

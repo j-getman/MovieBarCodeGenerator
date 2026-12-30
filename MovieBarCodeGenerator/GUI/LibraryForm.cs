@@ -601,6 +601,8 @@ public class LibraryForm : Form
             Jobs = (int)_jobs.Value,
             OutputFolder = _output.Text.Trim().Trim('"'),
         };
+        if (options.Colour is { HdrWhite: > 0 })
+            options.Source = new AnalysisSettings { ReferenceWhite = options.Colour.HdrWhite };
         if (_size.Value is { } size)
         {
             options.Width = size.Width;
