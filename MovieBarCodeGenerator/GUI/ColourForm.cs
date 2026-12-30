@@ -40,6 +40,8 @@ public class ColourForm : Form
     private readonly ComboBox _range = Choice("Auto", "limited", "full");
     private readonly ComboBox _toneMap;
     private readonly TextBox _peak = new() { Width = 60 };
+    private readonly TextBox _white = new() { Width = 60 };
+    private readonly string[] _toneKeys;
     private readonly Label _rescan = new() { AutoSize = true, ForeColor = Color.Firebrick, Visible = false, Text = "Source choices changed: press Scan." };
     private readonly Label _note = new() { AutoSize = true, MaximumSize = new Size(380, 0) };
     private readonly ColourPresets _presets;
@@ -58,11 +60,14 @@ public class ColourForm : Form
     public ColourForm(ColourPresets presets, bool hasLibplacebo)
     {
         _presets = presets;
-        _toneMap = Choice(hasLibplacebo ? AnalysisSettings.ToneMaps : AnalysisSettings.ToneMaps.Where(x => x != "bt2390").ToArray());
+        _toneKeys = AnalysisSettings.ToneMaps.Where(x => hasLibplacebo || x != "bt2390").ToArray();
+        _toneMap = Choice(_toneKeys.Select(x => x == "mobius" ? "Mobius (standard)"
+            : x == "hable" ? "Hable (older, darker)" : x == "reinhard" ? "Reinhard (softer)" : "BT.2390 (libplacebo)").ToArray());
+        _toneMap.Width = 180;
 
         Text = "Color";
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
-        ClientSize = new Size(450, 690);
+        ClientSize = new Size(450, 740);
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
 
@@ -105,14 +110,16 @@ public class ColourForm : Form
         Row(Caption("Matrix:"), _matrix);
         Row(Caption("Range:"), _range);
         Row(Caption("HDR tone mapping:"), _toneMap);
-        Row(Caption("HDR peak (nits):"), _peak);
+        Row(Caption("HDR peak (nits):"), _peak, Caption("Empty: from the file"));
+        Row(Caption("HDR brightness:"), _white, Caption("Nits, 100-400. Empty: 203", 190));
+        Row(Caption("Lower is brighter. For Mobius and Reinhard.", 380));
         table.Controls.Add(_rescan);
         Controls.Add(table);
 
         foreach (var box in new[] { _from, _mix, _space, _depth })
             box.SelectedIndexChanged += (s, e) => Notify();
         _before.CheckedChanged += (s, e) => Notify();
-        foreach (var control in new Control[] { _matrix, _range, _toneMap, _peak })
+        foreach (var control in new Control[] { _matrix, _range, _toneMap, _peak, _white })
         {
             control.TextChanged += (s, e) => _rescan.Visible = true;
             if (control is ComboBox box)
@@ -162,11 +169,16 @@ public class ColourForm : Form
         get
         {
             string Chosen(ComboBox box) => box.SelectedIndex == 0 && (string)box.SelectedItem == "Auto" ? null : (string)box.SelectedItem;
-            var choice = new AnalysisSettings { Matrix = Chosen(_matrix), Range = Chosen(_range), ToneMap = (string)_toneMap.SelectedItem };
+            var choice = new AnalysisSettings { Matrix = Chosen(_matrix), Range = Chosen(_range), ToneMap = _toneKeys[_toneMap.SelectedIndex] };
             if (_peak.Text.Trim().Length > 0)
             {
                 choice.PeakNits = int.TryParse(_peak.Text.Trim(), out var nits) ? nits
                     : throw new ParameterValidationException("The HDR peak is a whole number of nits.");
+            }
+            if (_white.Text.Trim().Length > 0)
+            {
+                choice.ReferenceWhite = int.TryParse(_white.Text.Trim(), out var white) ? white
+                    : throw new ParameterValidationException("HDR brightness is a whole number of nits.");
             }
             var result = new AnalysisSettings();
             result.UseSource(choice);

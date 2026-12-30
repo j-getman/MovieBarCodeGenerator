@@ -272,10 +272,49 @@ public class FfmpegWrapper
                 result.IsHDR = match.Success || transfer.Success;
                 result.HdrTransfer = transfer.Success ? transfer.Value : null;
                 result.Tags = Analysis.ColorTags.Parse(line);
+                var dolby = Regex.Match(output, @"DOVI configuration record:[^\n]*?profile: (\d+)");
+                if (dolby.Success)
+                    result.DolbyVisionProfile = int.Parse(dolby.Groups[1].Value);
             }
 
             return result;
         }
+    }
+
+    /// <summary>
+    /// The peak brightness an HDR10 file states, from the data of its first frame: MaxCLL, else the mastering
+    /// display's peak. Null if it says neither, or something no film has.
+    /// </summary>
+    public (int Nits, string Source)? ReadHdrPeak(string inputPath, CancellationToken cancellationToken)
+    {
+        var args = $"-nostdin -hide_banner -nostats -i {ProcessArguments.Quote(inputPath)} -map 0:V:0 -frames:v 1 -vf showinfo -f null -";
+        var process = StartFfmpegInstance(args, redirectError: true);
+        using (cancellationToken.Register(() => TryKill(process)))
+        {
+            var stalled = false;
+            using var watchdog = StallTimeout == null ? null
+                : new System.Threading.Timer(_ => { stalled = true; TryKill(process); }, null, StallTimeout.Value, Timeout.InfiniteTimeSpan);
+            // Nothing comes on standard output with "-f null".
+            var output = process.StandardError.ReadToEnd();
+            if (stalled)
+                throw StallError();
+            cancellationToken.ThrowIfCancellationRequested();
+            return ParseHdrPeak(output);
+        }
+    }
+
+    public static (int Nits, string Source)? ParseHdrPeak(string output)
+    {
+        (int, string)? Stated(string pattern, string source)
+        {
+            var match = Regex.Match(output ?? "", pattern);
+            return match.Success
+                && double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nits)
+                && nits >= Analysis.AnalysisSettings.LowestPeak && nits < Analysis.AnalysisSettings.HighestPeak
+                    ? ((int)Math.Round(nits), source)
+                    : ((int, string)?)null;
+        }
+        return Stated(@"MaxCLL=(\d+)", "MaxCLL") ?? Stated(@"max_luminance=([\d.]+)", "mastering display");
     }
 
     /// <summary>
@@ -325,6 +364,9 @@ public class FfmpegWrapper
             }
         }
 
+        if (mediaInfo.DolbyVisionProfile == 5)
+            log?.Invoke("Warning: " + Analysis.MovieAnalysis.DolbyWarning);
+
         if (mediaInfo.IsHDR && autoToneMapHDR)
         {
             log?.Invoke("HDR video detected. Adding tone mapping filter.");
@@ -370,6 +412,8 @@ public class MediaInfo
     public bool IsHDR { get; internal set; }
     /// <summary>smpte2084 (PQ), arib-std-b67 (HLG) or null.</summary>
     public string HdrTransfer { get; internal set; }
+    /// <summary>Profile of the Dolby Vision data, 0 if there is none.</summary>
+    public int DolbyVisionProfile { get; internal set; }
     /// <summary>Matrix, primaries, transfer, range and bit depth as the file says them.</summary>
     public Analysis.ColorTags Tags { get; internal set; } = new();
     /// <summary>Picture size as displayed (after rotation). 0 if unknown.</summary>

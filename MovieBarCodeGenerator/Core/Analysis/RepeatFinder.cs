@@ -160,6 +160,7 @@ public class Cut
             PictureHeight = analysis.PictureHeight,
             ThumbnailWidth = analysis.ThumbnailWidth,
             ThumbnailHeight = analysis.ThumbnailHeight,
+            ToneMapping = analysis.ToneMapping,
             Samples = analysis.Samples
                 .Where(s => !cuts.Any(c => s.Time >= c.Start && s.Time < c.End))
                 .Select(s => new AnalysisSample { Time = Map(cuts, s.Time), Column = s.Column, Slit = s.Slit, Thumbnail = s.Thumbnail, BarY = s.BarY, BarX = s.BarX })

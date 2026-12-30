@@ -1,4 +1,4 @@
-//Copyright 2026 MovieBarCodeGenerator contributors
+﻿//Copyright 2026 MovieBarCodeGenerator contributors
 
 //This file is part of MovieBarCodeGenerator.
 
@@ -64,7 +64,15 @@ public class FrameAnalyzer
         analysis.ThumbnailWidth = aspect >= 1 ? ThumbnailLongSide : Math.Max(2, (int)Math.Round(ThumbnailLongSide * aspect));
         analysis.ThumbnailHeight = Math.Max(2, (int)Math.Round(analysis.ThumbnailWidth / aspect));
 
-        var args = BuildArguments(inputPath, count / duration, duration, crop, settings, mediaInfo.IsHDR);
+        var tone = ToneMapChain.Choose(mediaInfo, settings,
+            () => _ffmpeg.ReadHdrPeak(inputPath, cancellationToken));
+        analysis.ToneMapping = tone?.Words ?? "";
+        if (mediaInfo.DolbyVisionProfile == 5)
+        {
+            analysis.ToneMapping = (analysis.ToneMapping + " " + MovieAnalysis.DolbyWarning).Trim();
+            log?.Invoke("Warning: " + MovieAnalysis.DolbyWarning);
+        }
+        var args = BuildArguments(inputPath, count / duration, duration, crop, settings, tone?.Filter);
         log?.Invoke($"FFmpeg arguments: {args}");
 
         byte[] previousFrame = null;
@@ -159,7 +167,7 @@ public class FrameAnalyzer
         return result;
     }
 
-    internal static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, AnalysisSettings settings, bool isHdr)
+    internal static string BuildArguments(string inputPath, double fps, double duration, CropRectangle crop, AnalysisSettings settings, string toneFilter)
     {
         var keyframesOnly = settings.KeyframesOnly;
         // One output frame holds the squeezed picture and, glued to its right, the centre slit.
@@ -169,7 +177,7 @@ public class FrameAnalyzer
         // Tone mapping comes before the split: hstack loses the colour tags zscale needs.
         // HDR pictures are narrowed first, which makes the slit slightly wider than one source pixel
         // but tone maps far fewer pixels.
-        var toneMapping = isHdr ? "scale='min(iw,1024)':ih:flags=area," + ToneMapping(settings) + "," : "";
+        var toneMapping = toneFilter != null ? "scale='min(iw,1024)':ih:flags=area," + toneFilter + "," : "";
         // Relabel wrongly tagged files before anything converts them.
         var relabel = Relabel(settings);
         var graph = $"[0:V:0]{relabel}{padding}fps={fps.ToInvariantString()},{cropFilter}{toneMapping}split=2[p][s];"
@@ -189,19 +197,6 @@ public class FrameAnalyzer
         if (settings.Range != null)
             parts.Add("range=" + (settings.Range == "full" ? "pc" : "tv"));
         return parts.Count == 0 ? "" : "setparams=" + string.Join(":", parts) + ",";
-    }
-
-    private static string ToneMapping(AnalysisSettings settings)
-    {
-        if (settings.ToneMap == "bt2390")
-        {
-            // Needs an FFmpeg with libplacebo and a graphics device; it reads the peak from the file.
-            return "libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p";
-        }
-        var curve = "tonemap=tonemap=" + (settings.ToneMap ?? "hable");
-        if (settings.PeakNits != null)
-            curve += ":peak=" + (settings.PeakNits.Value / 100.0).ToInvariantString();
-        return FfmpegWrapper.HdrToSdrFilter.Replace("tonemap=tonemap=hable", curve);
     }
 
     private static bool SameBytes(byte[] a, byte[] b)

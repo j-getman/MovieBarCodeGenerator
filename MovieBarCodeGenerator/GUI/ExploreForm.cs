@@ -207,7 +207,8 @@ public class ExploreForm : Form
                     BeginInvoke(new Action(() => { if (_scanCancellation == cancellation) _status.Text = $"Scanning... {percent}%"; }));
                 }
             });
-            var earlier = _cache.HasEarlier(path, settings);
+            var earlier = _cache.HasEarlier(path, settings)
+                || _cache.Has(path, settings) && new AnalysisProvider(_ffmpeg, _cache).TryGetCached(path, settings) == null;
             var analysis = await Task.Run(() => new AnalysisProvider(_ffmpeg, _cache)
                 .GetAnalysis(path, settings, cancellation.Token, progress));
             if (IsDisposed)
@@ -220,7 +221,8 @@ public class ExploreForm : Form
             _title.Text = title;
             _year.Text = year ?? "";
             _keepShape.Enabled = analysis.ChangesShape;
-            _status.Text = $"Scanned {FormatTime(analysis.Duration)}{(earlier ? " again, as an earlier version's scan cannot follow changing shapes" : "")}. "
+            _status.Text = $"Scanned {FormatTime(analysis.Duration)}{(earlier ? " again, as this version reads it differently" : "")}. "
+                + (analysis.Warning != null ? "Warning: " + analysis.Warning + " " : "")
                 + (Shapes.Note(analysis) ?? "Styles and sizes now change without decoding again.");
         }
         catch (OperationCanceledException)

@@ -253,6 +253,8 @@ public class LibraryRunner
                         log?.Invoke($"{(cached ? "Cached" : "Analysed")}: {name}");
                         if (Shapes.Note(analysis) is { } note)
                             log?.Invoke($"{name}: {note}");
+                        if (analysis.Warning != null)
+                            log?.Invoke($"{name}: Warning: {analysis.Warning}");
                     }
                 }
                 catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex.InnerException is System.ComponentModel.Win32Exception))
@@ -648,7 +650,7 @@ public class LibraryRunner
                 {
                     missing.Add(x);
                     result.Error = "not scanned yet";
-                    stale |= _cache.HasEarlier(x.File.FullPath, Settings(options));
+                    stale |= _cache.HasEarlier(x.File.FullPath, Settings(options)) || _cache.Has(x.File.FullPath, Settings(options));
                     continue;
                 }
                 result.Range = RangeOf(analysis, group, options, out _);
@@ -670,7 +672,7 @@ public class LibraryRunner
         {
             return new LibraryPreview
             {
-                Message = stale ? "Scanned by an earlier version: Make images scans it again, to follow films that change shape."
+                Message = stale ? "Scanned by an earlier version: Make images scans it again; HDR films and films that change shape are read differently now."
                     : wanted.Count == 1 ? "Not scanned yet with these settings." : $"Not scanned yet with these settings: {wanted.Count(missing.Contains)} of {wanted.Count} files.",
             };
         }

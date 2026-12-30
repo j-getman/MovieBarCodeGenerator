@@ -43,6 +43,9 @@ public class AnalysisCache
     /// </summary>
     public string GetCachePath(string inputPath, AnalysisSettings settings) => PathFor(inputPath, settings.Describe());
 
+    /// <summary>Whether something is stored for this file, usable or not.</summary>
+    public bool Has(string inputPath, AnalysisSettings settings) => File.Exists(GetCachePath(inputPath, settings) ?? "");
+
     /// <summary>Whether an earlier version scanned this file, which now has to be scanned again.</summary>
     public bool HasEarlier(string inputPath, AnalysisSettings settings)
     {
@@ -120,6 +123,12 @@ public class AnalysisCache
                 writer.Write(sample.Slit);
                 writer.Write(sample.Thumbnail);
             }
+            // What follows the samples is marked, and optional.
+            if (analysis.ToneMapping != null)
+            {
+                writer.Write((byte)2);
+                writer.Write(analysis.ToneMapping);
+            }
             // Only films that change shape carry this.
             if (analysis.ChangesShape || analysis.Samples.Any(x => x.BarY != 0 || x.BarX != 0))
             {
@@ -172,8 +181,13 @@ public class AnalysisCache
                 sample.Thumbnail = ReadExactly(reader, thumbnailSize);
                 analysis.Samples.Add(sample);
             }
-            if (reader.ReadBytes(1).Length == 1)
+            for (var mark = reader.ReadBytes(1); mark.Length == 1; mark = reader.ReadBytes(1))
             {
+                if (mark[0] == 2)
+                {
+                    analysis.ToneMapping = reader.ReadString();
+                    continue;
+                }
                 foreach (var sample in analysis.Samples)
                 {
                     sample.BarY = reader.ReadUInt16();

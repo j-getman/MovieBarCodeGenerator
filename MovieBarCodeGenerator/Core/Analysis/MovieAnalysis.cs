@@ -56,6 +56,12 @@ public class MovieAnalysis
     public int ThumbnailWidth { get; set; }
     public int ThumbnailHeight { get; set; }
     public IList<AnalysisSample> Samples { get; set; } = new List<AnalysisSample>();
+    /// <summary>
+    /// How HDR was brought to SDR, in words; empty for SDR films, null for scans of versions that did not note it.
+    /// </summary>
+    public string ToneMapping { get; set; }
+    public const string DolbyWarning = "Dolby Vision profile 5 has no HDR10 picture underneath: the colors here are wrong. Use an HDR10 or SDR copy.";
+    public string Warning => ToneMapping != null && ToneMapping.Contains(DolbyWarning) ? DolbyWarning : null;
     public bool ChangesShape => Samples.Any(x => x.BarY != Samples[0].BarY || x.BarX != Samples[0].BarX);
 }
 
@@ -74,14 +80,18 @@ public class AnalysisSettings
     public string Matrix { get; set; }
     /// <summary>"limited" or "full"; null to follow the file.</summary>
     public string Range { get; set; }
-    /// <summary>For HDR films: "hable" (default), "mobius", "reinhard" or "bt2390".</summary>
+    /// <summary>For HDR films: "mobius" (default, null), "hable" (the older look), "reinhard" or "bt2390".</summary>
     public string ToneMap { get; set; }
-    /// <summary>Peak brightness of HDR films in nits; null to let FFmpeg read or assume it.</summary>
+    /// <summary>Peak brightness of HDR films in nits; null to read it from the file.</summary>
     public int? PeakNits { get; set; }
+    /// <summary>The HDR level shown as SDR white, in nits; lower is brighter. Null for <see cref="DefaultWhite"/>.</summary>
+    public int? ReferenceWhite { get; set; }
+    /// <summary>The reference white of ITU-R BT.2408.</summary>
+    public const int DefaultWhite = 203, LowestWhite = 100, HighestWhite = 400;
 
     public static readonly string[] Matrices = { "bt601", "bt709", "bt2020" };
     public static readonly string[] Ranges = { "limited", "full" };
-    public static readonly string[] ToneMaps = { "hable", "mobius", "reinhard", "bt2390" };
+    public static readonly string[] ToneMaps = { "mobius", "hable", "reinhard", "bt2390" };
     public const int LowestPeak = 100, HighestPeak = 10000;
 
     /// <summary>Take the source choices of other settings, after checking them.</summary>
@@ -101,8 +111,11 @@ public class AnalysisSettings
         Matrix = One(from.Matrix, Matrices, "The source matrix");
         Range = One(from.Range, Ranges, "The source range");
         ToneMap = One(from.ToneMap, ToneMaps, "The tone mapping");
-        if (ToneMap == "hable")
+        if (ToneMap == "mobius")
             ToneMap = null;
+        if (from.ReferenceWhite != null && (from.ReferenceWhite < LowestWhite || from.ReferenceWhite > HighestWhite))
+            throw new ParameterValidationException($"HDR brightness is a reference white from {LowestWhite} to {HighestWhite} nits.");
+        ReferenceWhite = from.ReferenceWhite == DefaultWhite ? null : from.ReferenceWhite;
         if (from.PeakNits != null && (from.PeakNits < LowestPeak || from.PeakNits > HighestPeak))
             throw new ParameterValidationException($"The peak brightness is from {LowestPeak} to {HighestPeak} nits.");
         PeakNits = from.PeakNits;
@@ -110,7 +123,8 @@ public class AnalysisSettings
 
     private string DescribeSource() =>
         (Matrix == null ? "" : "|matrix=" + Matrix) + (Range == null ? "" : "|range=" + Range)
-        + (ToneMap == null ? "" : "|tonemap=" + ToneMap) + (PeakNits == null ? "" : "|peak=" + PeakNits);
+        + (ToneMap == null ? "" : "|tonemap=" + ToneMap) + (PeakNits == null ? "" : "|peak=" + PeakNits)
+        + (ReferenceWhite == null ? "" : "|white=" + ReferenceWhite);
 
     /// <summary>Part of the cache key: any setting changing the samples must appear here.</summary>
     public virtual string Describe() => DescribeEarlier() + (RemoveBlackBars ? "|shapes=1" : "");

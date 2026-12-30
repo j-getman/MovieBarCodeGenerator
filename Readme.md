@@ -90,6 +90,18 @@ one shape is analyzed as before. Scans made by earlier versions with bars remove
 seen only very briefly can be missed, and a dark scene right at a change can be given the neighboring shape.
 The original barcode versions on the main window still cut one set of bars per film, and say so in the log.
 
+## HDR films
+
+For Explore, Library, Compare and the styles, PQ and HLG films are brought to SDR with the mobius curve,
+203 nits (the reference white of ITU-R BT.2408) as white, no desaturation, and everything up to about 100
+nits unchanged. The peak is the file's MaxCLL, else the mastering display's, else 1000 nits. "HDR
+brightness" in the Color window (`--hdr-white`, 100 to 400, lower is brighter) is for films that still look
+off. "Hable (older, darker)" (`--tonemap=hable`) gives the earlier result. A change needs a new scan.
+Files with BT.2020 colors but no PQ or HLG curve are treated as before. Dolby Vision profile 5 has no
+HDR10 picture underneath and comes out in wrong colors; a warning says so.
+
+The original barcode versions on the main window still use the older HDR filter, whatever is set here.
+
 ## Comparing two copies
 
 "Compare with..." in Explore (after a scan) takes a second video, scans both with black bars removed and
@@ -143,7 +155,7 @@ mapped to BT.709 first. Primaries of SDR films in BT.2020 are not converted. Pre
 
 FFmpeg follows the color matrix and range tagged in a file. For wrongly tagged or untagged ones:
 `--source-matrix bt601|bt709|bt2020` and `--source-range limited|full`. For HDR: `--tonemap
-hable|mobius|reinhard|bt2390` and `--peak` (nits). BT.2390 needs an FFmpeg with libplacebo and a graphics
+mobius|hable|reinhard|bt2390`, `--peak` and `--hdr-white` (nits). BT.2390 needs an FFmpeg with libplacebo and a graphics
 device, and is offered in the window only if the filter exists. These are part of the cache key. In the
 window they are in Explore's Color panel; the Library window always uses the file's own tags.
 

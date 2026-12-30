@@ -276,12 +276,13 @@ public class ColourTests
     {
         var settings = new AnalysisSettings();
         var usual = settings.Describe();
-        settings.UseSource(new AnalysisSettings { ToneMap = "hable" });
+        settings.UseSource(new AnalysisSettings { ToneMap = "mobius", ReferenceWhite = 203 });
         Assert.AreEqual(usual, settings.Describe(), "cached scans stay valid");
 
-        settings.UseSource(new AnalysisSettings { Matrix = "BT709", Range = "full", ToneMap = "mobius", PeakNits = 1000 });
-        Assert.AreEqual(usual + "|matrix=bt709|range=full|tonemap=mobius|peak=1000", settings.Describe());
+        settings.UseSource(new AnalysisSettings { Matrix = "BT709", Range = "full", ToneMap = "hable", PeakNits = 1000, ReferenceWhite = 150 });
+        Assert.AreEqual(usual + "|matrix=bt709|range=full|tonemap=hable|peak=1000|white=150", settings.Describe());
         Assert.Throws<ParameterValidationException>(() => settings.UseSource(new AnalysisSettings { Matrix = "bt999" }));
         Assert.Throws<ParameterValidationException>(() => settings.UseSource(new AnalysisSettings { PeakNits = 5 }));
+        Assert.Throws<ParameterValidationException>(() => settings.UseSource(new AnalysisSettings { ReferenceWhite = 500 }));
     }
 }

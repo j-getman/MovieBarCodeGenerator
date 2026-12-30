@@ -195,12 +195,16 @@ This parameter can be set multiple times.",
             x => arguments.Source.Range = x);
 
         options.Add("tonemap=",
-            "HDR films: hable (default), mobius, reinhard, or bt2390 (needs FFmpeg with libplacebo). Needs a new scan.",
+            "HDR films: mobius (default), hable (the older, darker look), reinhard, or bt2390 (needs FFmpeg with libplacebo). Needs a new scan.",
             x => arguments.Source.ToneMap = x);
 
         options.Add("peak=",
             "HDR films: peak brightness in nits, if the file is wrong or silent. Not used by bt2390. Needs a new scan.",
             x => arguments.RawPeak = x);
+
+        options.Add("hdr-white=",
+            "HDR films: the level shown as white, in nits, 100 to 400 (default 203); lower is brighter. Needs a new scan.",
+            x => arguments.RawWhite = x);
 
         options.Add("library=",
             "Make images for a whole folder of TV shows and films (Plex or Jellyfin style). "
@@ -418,6 +422,11 @@ This parameter can be set multiple times.",
         {
             arguments.Source.PeakNits = int.TryParse(arguments.RawPeak, out var nits) ? nits
                 : throw new ParameterValidationException("Invalid peak brightness.");
+        }
+        if (arguments.RawWhite != null)
+        {
+            arguments.Source.ReferenceWhite = int.TryParse(arguments.RawWhite, out var white) ? white
+                : throw new ParameterValidationException("Invalid HDR brightness.");
         }
         var checkedSource = new AnalysisSettings();
         checkedSource.UseSource(arguments.Source);
@@ -668,6 +677,8 @@ This parameter can be set multiple times.",
             .GetAnalysis(parameters.InputPath, settings, CancellationToken.None, progress, x => Console.WriteLine(x));
         if (Shapes.Note(analysis) is { } note)
             Console.WriteLine(note);
+        if (analysis.Warning != null)
+            Console.WriteLine("Warning: " + analysis.Warning);
         return analysis;
     }
 
@@ -1018,6 +1029,7 @@ class RawArguments
     public int? Dpi { get; set; }
     public bool RemoveBlackBars { get; set; }
     public bool KeepShape { get; set; }
+    public string RawWhite { get; set; }
     public bool Fast { get; set; }
     public string RawTrimStart { get; set; }
     public string RawTrimEnd { get; set; }

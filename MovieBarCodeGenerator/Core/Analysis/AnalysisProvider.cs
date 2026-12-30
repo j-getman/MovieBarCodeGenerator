@@ -39,7 +39,37 @@ public class AnalysisProvider
     {
         if (_cache == null)
             return null;
-        return _cache.TryLoad(_cache.GetCachePath(inputPath, settings)) ?? _cache.TryLoadMoved(inputPath, settings);
+        var path = _cache.GetCachePath(inputPath, settings);
+        var analysis = _cache.TryLoad(path);
+        if (analysis != null)
+            return Usable(analysis, inputPath, path);
+        analysis = _cache.TryLoadMoved(inputPath, settings);
+        return analysis == null ? null : Usable(analysis, inputPath, null);
+    }
+
+    /// <summary>
+    /// Scans of earlier versions do not say how they were made. Those of SDR films are still right; HDR films
+    /// are mapped differently now. The file's header tells which it is, once.
+    /// </summary>
+    private MovieAnalysis Usable(MovieAnalysis analysis, string inputPath, string cachePath)
+    {
+        if (analysis.ToneMapping != null)
+            return analysis;
+        try
+        {
+            var info = _ffmpeg.GetMediaInfo(inputPath, CancellationToken.None);
+            if (info.HdrTransfer != null || info.DolbyVisionProfile == 5)
+                return null;
+            analysis.ToneMapping = "";
+            if (cachePath != null)
+                _cache.Save(cachePath, analysis);
+        }
+        catch (Exception ex) when (ex is FormatException || ex is IOException || ex is UnauthorizedAccessException
+            || ex is System.ComponentModel.Win32Exception)
+        {
+            // It cannot be told: the scan is all there is.
+        }
+        return analysis;
     }
 
     public MovieAnalysis GetAnalysis(
@@ -52,6 +82,8 @@ public class AnalysisProvider
         var cachePath = _cache?.GetCachePath(inputPath, settings);
         var analysis = _cache?.TryLoad(cachePath);
         if (analysis != null)
+            analysis = Usable(analysis, inputPath, cachePath);
+        if (analysis != null)
         {
             log?.Invoke("Using the cached analysis.");
             progress?.Report(1);
@@ -61,6 +93,8 @@ public class AnalysisProvider
         if (cachePath != null)
         {
             analysis = _cache.TryLoadMoved(inputPath, settings);
+            if (analysis != null)
+                analysis = Usable(analysis, inputPath, null);
             if (analysis != null)
             {
                 log?.Invoke("Using the analysis of this file made before it was moved.");

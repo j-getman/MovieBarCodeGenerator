@@ -1,3 +1,9 @@
+Version 2.2.1
+------------------------
+- [changed] HDR (PQ, HLG) is mapped with mobius at the BT.2408 reference white of 203 nits, without desaturation: brighter and more colorful. HDR films are scanned again.
+- [added] "HDR brightness" (--hdr-white); the older look as "Hable (older, darker)" (--tonemap=hable).
+- [added] Warning for Dolby Vision profile 5.
+
 Version 2.2.0
 ------------------------
 - [added] Films that change shape are cropped shot by shot; "Keep the changing shape" (--keep-shape) shows the change instead.

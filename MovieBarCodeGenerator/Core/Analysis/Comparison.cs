@@ -163,12 +163,23 @@ public static class Comparison
         else if (Math.Abs(offset) >= 6)
             findings.Add($"Black level: {lifted} has lighter blacks, by {Math.Abs(offset)} levels.");
 
+        foreach (var (letter, file) in new[] { ("A", first), ("B", second) })
+        {
+            if (file.Analysis.Warning != null)
+                findings.Add($"{letter}: {file.Analysis.Warning}");
+        }
+
         var (x, y) = (Shapes.Of(first.Analysis), Shapes.Of(second.Analysis));
         // Shapes under a twentieth of the film apart, or hardly seen, are the same framing.
         bool Has(IReadOnlyList<ShapeShare> shapes, ShapeShare wanted) =>
             wanted.Share < 0.02 || Math.Abs(shapes.Where(s => Math.Abs(s.Aspect / wanted.Aspect - 1) < 0.04).Sum(s => s.Share) - wanted.Share) < 0.1;
         if (!x.All(s => Has(y, s)) || !y.All(s => Has(x, s)))
             findings.Add($"Framing: the copies differ (A {Shapes.List(x)}; B {Shapes.List(y)}). Each is measured on its own picture.");
+        var framingDiffers = !x.All(s => Has(y, s)) || !y.All(s => Has(x, s));
+        if (first.Tags.IsHdr != second.Tags.IsHdr)
+            findings.Add("Trust: tags and black level. Lightness and color of the HDR copy depend on the tone map, reference white and peak above; small gaps mean little.");
+        else if (framingDiffers)
+            findings.Add("Trust: tags and black level. Averages cover different picture where the framing differs; compare a stretch both show alike.");
 
         if (Math.Abs(first.Analysis.Duration - second.Analysis.Duration) > 2)
             findings.Add("The lengths differ, so 'by proportion' may not put the same scenes under each other.");
@@ -184,6 +195,11 @@ public static class Comparison
         text.AppendLine("B: " + second.Name);
         text.AppendLine("Picture shapes A: " + Shapes.List(Shapes.Of(first.Analysis)));
         text.AppendLine("Picture shapes B: " + Shapes.List(Shapes.Of(second.Analysis)));
+        foreach (var (letter, file) in new[] { ("A", first), ("B", second) })
+        {
+            if (file.Tags.IsHdr)
+                text.AppendLine($"Tone map {letter}: {(string.IsNullOrEmpty(file.Analysis.ToneMapping) ? "not recorded" : file.Analysis.ToneMapping)}");
+        }
         text.AppendLine();
         void Row(string name, string x, string y) => text.AppendLine($"{name,-16}{x,-22}{y}".TrimEnd());
         string N(double value) => value.ToString("0.0", CultureInfo.InvariantCulture);
