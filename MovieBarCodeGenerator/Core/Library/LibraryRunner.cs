@@ -368,6 +368,42 @@ public class LibraryRunner
         }
     }
 
+    /// <summary>
+    /// What a palette of these items is taken from: their scans, without what the ticks leave out.
+    /// Films are not read; items not scanned yet are left out.
+    /// </summary>
+    public IReadOnlyList<PaletteFilm> PaletteFilms(
+        LibraryOptions options, LibraryGroup group, IReadOnlyList<LibraryItem> items, bool trimCredits,
+        CancellationToken cancellationToken = default)
+    {
+        var provider = new AnalysisProvider(_ffmpeg, _cache);
+        var results = new Dictionary<LibraryItem, LibraryItemResult>();
+        var films = new Dictionary<LibraryItem, PaletteFilm>();
+        foreach (var item in items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var analysis = provider.TryGetCached(item.File.FullPath, Settings(options));
+            if (analysis == null)
+                continue;
+            var result = results[item] = new LibraryItemResult { Group = group, Item = item, Range = RangeOf(analysis, group, options, out _) };
+            if (options.RemoveRepeats && group.Kind == GroupKind.Show)
+                result.Print = Fingerprint.Of(analysis);
+            films[item] = new PaletteFilm { Analysis = analysis, Range = result.Range, Name = item.Title };
+        }
+
+        var plan = new LibraryPlan { Root = "" };
+        plan.Groups.Add(group);
+        FindRepeats(plan, options, results, null, cancellationToken);
+        foreach (var pair in films)
+        {
+            var cuts = results[pair.Key].Cuts.ToList();
+            if (trimCredits)
+                cuts.AddRange(CanvasTrim.Detect(pair.Value.Analysis));
+            pair.Value.Cuts = cuts;
+        }
+        return films.Values.ToList();
+    }
+
     private static string Clock(double seconds) => $"{(int)seconds / 60}:{(int)seconds % 60:00}";
 
     /// <summary>The times left out of one film, for the log and the window.</summary>

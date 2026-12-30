@@ -164,7 +164,7 @@ public static class Grade
     }
 
     /// <summary>How much an OKLab colour looks like skin, 0 to 1: orange hues of middling chroma.</summary>
-    private static double SkinShare(double a, double b)
+    internal static double SkinShare(double a, double b)
     {
         var chroma = Math.Sqrt(a * a + b * b);
         if (chroma < 0.02 || chroma > 0.22)

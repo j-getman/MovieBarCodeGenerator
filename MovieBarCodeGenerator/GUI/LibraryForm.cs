@@ -131,7 +131,7 @@ public class LibraryForm : Form
             Row(_dark, _labels, _singles, _discs, _canvasPrint, _exportSettings, _canvasTrim, _tv, _tvSettings),
             Row(_crop, _keepShape, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
-        var edit = Row(_up, _down, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,
+        var edit = Row(_up, _down, _paletteButton, Caption("Selected: skip at start"), _skipStart, Caption("at end"), _skipEnd,
             Caption("Poster year:"), _year, Caption("line:"), _subtitle, _keepRepeats);
         edit.Dock = DockStyle.Bottom;
         var run = Row(_start, _open);
@@ -157,6 +157,7 @@ public class LibraryForm : Form
             Controls.Add(row);
 
         _browse.Click += (s, e) => Browse(_folder);
+        _paletteButton.Click += async (s, e) => await ShowPalette();
         _browseOutput.Click += (s, e) => Browse(_output);
         _find.Click += async (s, e) => await Find();
         _start.Click += async (s, e) => await StartOrCancel();
@@ -477,6 +478,48 @@ public class LibraryForm : Form
             _corrections.SetItem(item.File.RelativePath, "cuts", item.KeepRepeats ? "no" : "yes");
         }
         QueuePreview();
+    }
+
+    private readonly Button _paletteButton = new() { Text = "Palette...", AutoSize = true };
+
+    /// <summary>The colors of the selected film, episode, season or show, from what has been scanned.</summary>
+    private async Task ShowPalette()
+    {
+        var node = _tree.SelectedNode;
+        var group = SelectedGroup();
+        if (group == null)
+        {
+            MessageBox.Show(this, "Select a film, an episode, a season or a show first.", Text);
+            return;
+        }
+        try
+        {
+            var options = Options();
+            var item = node.Tag as LibraryItem;
+            var season = node.Tag == null ? node.Nodes.Cast<TreeNode>().Select(x => x.Tag).OfType<LibraryItem>().FirstOrDefault()?.Season : null;
+            var copy = group.Snapshot();
+            var items = item != null ? copy.Items.Where(x => x.File == item.File).ToList()
+                : copy.Items.Where(x => x.Include && (season == null || x.Season == season)).ToList();
+            var trim = _canvasTrim.Checked;
+            var (films, finder) = await Task.Run(() =>
+            {
+                var scans = new LibraryRunner(new FfmpegWrapper(_ffmpegPath), _cache).PaletteFilms(options, copy, items, trim);
+                return (scans, scans.Count == 0 ? null : new PaletteFinder(scans));
+            });
+            if (IsDisposed)
+                return;
+            if (finder == null)
+            {
+                MessageBox.Show(this, "Nothing here has been scanned yet: run Make images first.", Text);
+                return;
+            }
+            var name = item != null ? item.Title : season != null ? $"{copy.Title}, season {season}" : copy.Title;
+            new PaletteForm(finder, films, name, item?.Year ?? copy.Year).Show(this);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void QueuePreview()

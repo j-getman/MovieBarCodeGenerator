@@ -283,6 +283,15 @@ This parameter can be set multiple times.",
             "With a filling --framing: 1 as framed, more looks closer (0.2 to 8).",
             x => arguments.Circle["zoom"] = x);
 
+        options.Add("palette:",
+            "Write the striking colors of the film(s), 4 to 8 (default 6), as png, ase, gpl, css and json next to --out. "
+            + "Several inputs give one palette. Logos and end credits are left out unless --keep-credits.",
+            x => arguments.Palette = x ?? "6");
+
+        options.Add("palette-striking=",
+            "With --palette: 0 for the most common colors to 100 for the most striking (default 80).",
+            x => arguments.PaletteStriking = x);
+
         options.Add("source-matrix=",
             "For wrongly tagged files: bt601, bt709 or bt2020. Needs a new scan.",
             x => arguments.Source.Matrix = x);
@@ -429,6 +438,20 @@ This parameter can be set multiple times.",
 
         var fileSystemService = new FileSystemService();
         var expandedInputFileList = CLIUtils.GetExpandedAndValidatedFilePaths(fileSystemService, allRawInputs, arguments.Recursive).ToList();
+
+        if (expandedInputFileList.Any() && arguments.Palette != null)
+        {
+            try
+            {
+                await Task.Run(() => CreatePalette(arguments, expandedInputFileList));
+            }
+            catch (Exception ex) when (ex is ParameterValidationException || ex is IOException || ex is UnauthorizedAccessException
+                || ex is ArgumentException || ex is InvalidDataException || ex is FormatException)
+            {
+                Console.WriteLine($"Error: {ex.Message}");
+            }
+            return;
+        }
 
         if (expandedInputFileList.Any() && (arguments.Print || arguments.Wallpaper != null || arguments.Tv))
         {
@@ -948,6 +971,52 @@ This parameter can be set multiple times.",
         }
     }
 
+    private void CreatePalette(RawArguments arguments, IReadOnlyList<string> inputs)
+    {
+        if (!int.TryParse(arguments.Palette, out var count) || count < PaletteFinder.Fewest || count > PaletteFinder.Most)
+            throw new ParameterValidationException($"--palette is {PaletteFinder.Fewest} to {PaletteFinder.Most} colors.");
+        var striking = 80;
+        if (arguments.PaletteStriking != null && (!int.TryParse(arguments.PaletteStriking, out striking) || striking < 0 || striking > 100))
+            throw new ParameterValidationException("--palette-striking is 0 to 100.");
+
+        var films = new List<PaletteFilm>();
+        foreach (var input in inputs.OrderBy(x => x, NaturalStringComparer.Instance))
+        {
+            Console.WriteLine($"Processing file '{input}':");
+            var parameters = new BarCodeParameters
+            {
+                InputPath = input.Trim('"'),
+                RemoveBlackBars = arguments.RemoveBlackBars,
+                KeyframesOnly = arguments.Fast,
+            };
+            var range = GetRange(arguments, parameters);
+            var analysis = Analyse(arguments, parameters);
+            films.Add(new PaletteFilm
+            {
+                Analysis = analysis,
+                Range = range,
+                Cuts = arguments.KeepCredits ? null : CanvasTrim.Detect(analysis),
+                Name = Path.GetFileNameWithoutExtension(parameters.InputPath),
+            });
+        }
+
+        var palette = new PaletteFinder(films).Find(count, striking / 100.0);
+        var (title, year) = PosterText.TitleAndYear(films[0].Name, null);
+        palette.Name = title;
+        palette.Year = int.TryParse(year, out var number) ? number : null;
+        var target = arguments.RawOutput?.Trim('"');
+        var stem = string.IsNullOrWhiteSpace(target)
+            ? Path.GetFullPath(string.Concat(title.Split(Path.GetInvalidFileNameChars())) + "_palette")
+            : Path.ChangeExtension(Path.GetFullPath(target), null);
+        if (File.Exists(stem + ".json") && !arguments.Overwrite)
+        {
+            Console.WriteLine($"WARNING: skipped '{stem}.json' because it already exists.");
+            return;
+        }
+        foreach (var file in PaletteFiles.Save(palette, stem))
+            Console.WriteLine($"File '{file}' saved successfully!");
+    }
+
     private MovieAnalysis Analyse(RawArguments arguments, BarCodeParameters parameters)
     {
         var settings = new AnalysisSettings
@@ -1370,6 +1439,8 @@ class RawArguments
     public bool RemoveBlackBars { get; set; }
     public bool KeepShape { get; set; }
     public string RawWhite { get; set; }
+    public string Palette { get; set; }
+    public string PaletteStriking { get; set; }
     public Dictionary<string, string> Circle { get; } = new();
     public bool Fast { get; set; }
     public string RawTrimStart { get; set; }

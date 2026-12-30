@@ -124,9 +124,9 @@ public class ExploreForm : Form
             Caption("Bar width:"), _barWidth,
             Caption("Trim start:"), _trimStart,
             Caption("end:"), _trimEnd,
-            _skipCredits, _keepShape, _colourButton, _save, _print, _wallpaper, _tv, _compare,
+            _skipCredits, _keepShape, _colourButton, _save, _print, _wallpaper, _tv, _compare, _paletteButton,
         });
-        toolbar.SetFlowBreak(_compare, true);
+        toolbar.SetFlowBreak(_paletteButton, true);
         toolbar.Controls.AddRange(new Control[] { _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
         toolbar.SetFlowBreak(_under, true);
         toolbar.Controls.AddRange(new Control[] { _canvas, _canvasTrim, Caption("Bar detail (Smooth):"), _detail, Caption("Wrap margin (in):"), _wrap });
@@ -159,6 +159,7 @@ public class ExploreForm : Form
         };
         _colourButton.Click += (s, e) => ShowColour();
         _compare.Click += async (s, e) => await Compare();
+        _paletteButton.Click += async (s, e) => await ShowPalette();
         _style.SelectedIndexChanged += async (s, e) =>
         {
             ShowCircle();
@@ -205,6 +206,37 @@ public class ExploreForm : Form
     private readonly Dictionary<string, CircleShape> _shapes = new();
     private CircleForm _circleForm;
     private (Point Mouse, CircleShape Shape)? _dragFrom;
+
+    private readonly Button _paletteButton = new() { Text = "Palette...", AutoSize = true, Enabled = false };
+
+    /// <summary>The striking colors of what is chosen: without what the ticks leave out.</summary>
+    private async Task ShowPalette()
+    {
+        var analysis = _analysis;
+        if (analysis == null)
+            return;
+        var film = new PaletteFilm
+        {
+            Analysis = analysis,
+            Range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text),
+            Cuts = _canvasTrim.Checked ? CanvasTrim.Detect(analysis) : null,
+            Name = _title.Text,
+        };
+        var (name, year) = (_title.Text, int.TryParse(_year.Text, out var y) ? y : (int?)null);
+        try
+        {
+            _status.Text = "Finding the colors...";
+            var form = await Task.Run(() => new PaletteFinder(new[] { film }));
+            if (IsDisposed)
+                return;
+            _status.Text = "";
+            new PaletteForm(form, new[] { film }, name, year).Show(this);
+        }
+        catch (Exception ex) when (ex is ParameterValidationException || ex is ArgumentException)
+        {
+            _status.Text = ex.Message;
+        }
+    }
 
     private IAnalysisRenderer SelectedStyle
     {
@@ -449,7 +481,7 @@ public class ExploreForm : Form
                 saved = null;
             }
             _colour?.Scanned();
-            _save.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = true;
+            _save.Enabled = _paletteButton.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = true;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
             _title.Text = title;
             _year.Text = year ?? "";
