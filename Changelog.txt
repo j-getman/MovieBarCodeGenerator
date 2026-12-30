@@ -1,3 +1,16 @@
+Version 2.3.0
+------------------------
+- [added] Built in colors "Canvas" and "Canvas Vivid" for wall prints, fitted to each film.
+- [changed] Shape, color and layout are three separate choices, in the windows and on the command line (--shape or --style, --color-preset, --layout).
+- [added] "Canvas print" button (--canvas-print): smooth strip, black bars, logos and end credits removed, Canvas color, 40x16 in.
+- [added] Wall print sizes 30x12, 40x16, 50x20 and 60x24 in, mirrored wrap margin (--wrap), "Bar detail" for Smooth (--bar-detail).
+- [added] "Print..." dialog: PNG, 16 bit TIFF or PDF at true size, bleed and wrap (--print).
+- [added] Wallpapers for screens, phones and several monitors at once (--wallpaper), TV stills and seamless loops (--tv).
+- [added] Screensaver (MovieBarCodeScreensaver.scr) that shows a folder of pictures.
+- [added] Shapes Half disc, Half rings, Rings close up and Sweep; "Circle..." options and dragging in the preview.
+- [changed] Disc and Rings are antialiased over the film, so fine rings no longer shimmer.
+- [added] "Match A to B" in Compare when one copy is HDR; save the result for that film or as a color preset.
+
 Version 2.2.1
 ------------------------
 - [changed] HDR (PQ, HLG) is mapped with mobius at the BT.2408 reference white of 203 nits, without desaturation: brighter and more colorful. HDR films are scanned again.

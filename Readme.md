@@ -80,6 +80,36 @@ The posters use Montserrat and Anton, included under the SIL Open Font Licence
 ([MovieBarCodeGenerator/Fonts](MovieBarCodeGenerator/Fonts)); if they cannot be loaded, installed
 Windows fonts are used. No show or film logos are added.
 
+## Canvas prints, printing, wallpapers and TVs
+
+**Shape**, **Color** and **Layout** are chosen separately; any color goes with any shape.
+
+"Canvas" and "Canvas Vivid" are built in colors for prints that hang on a wall: brighter and stronger than the film, fitted to how dark it is, with black kept black. "Canvas print" sets a smooth, full bleed strip in Canvas color at 40x16 in, with black bars, leading logos and end credits removed (a scene after the credits stays). The cuts are listed; "Trim logos and end credits" turns them off.
+
+```
+MovieBarCodeGenerator.exe -i "film.mkv" --canvas-print --dpi=300 --out=film.png
+MovieBarCodeGenerator.exe -i "film.mkv" --shape=rings --color-preset=canvas-vivid --print=24x36in --bleed=0.125 --out=film.pdf
+```
+
+"Print..." writes PNG, 16 bit TIFF or PDF at true size, with optional bleed and a mirrored wrap margin for stretched canvas, up to 200 megapixels. The picture is drawn at the printed size. A scan holds a fixed number of frames, and the dialog says how many and offers a finer scan; a large print never holds more detail than those frames.
+
+"Wallpaper..." (--wallpaper) writes pictures at the pixel size of common screens and phones, or of this PC's monitors, each and spanned. A quiet area for icons and black versions of the round shapes are options.
+
+"For a TV..." (--tv) writes 4K stills and a seamless loop with your FFmpeg. Play them by copying the folder to a USB stick and opening it in the TV's media player, or add the folder to a Plex library of type "Other videos".
+
+### Screensaver
+
+The build puts `MovieBarCodeScreensaver.scr` next to the program. To use it, right click the file and choose **Install**, then **Settings** to pick the folder of pictures. It drifts slowly, crossfades, covers every monitor and leaves on any input. It uses no network, adds nothing to startup and writes no registry entries; its settings are a small text file in your local application data.
+
+## Round shapes
+
+Half disc runs left to right over the top, Half rings are a rainbow, Rings close up and Sweep fill the frame. "Circle..." changes how much of the circle shows, where it starts, the direction, the hole and the framing; in the preview, rings and spirals can be dragged, and the wheel zooms a filling frame.
+
+```
+--shape=disc --arc=270 --start-angle=225 --direction=ccw --hole=0
+--shape=rings --framing=free --center=75,30 --zoom=2 --direction=in
+```
+
 ## Films that change shape
 
 With "Remove black bars" (`--crop`), Explore, Library, Compare and the styles first learn the few picture
@@ -110,6 +140,10 @@ adjustments. Below are average lightness, contrast, saturation and warmth, the b
 file says about matrix, primaries, transfer, range, bit depth and HDR. Missing or differing tags are
 listed, and black levels about 16 apart are flagged as a likely range mix-up. These are hints, not proof:
 two masters of a film can differ on purpose, and an HDR copy is tone mapped first. "Copy text" copies it all.
+
+### Matching an HDR copy to an SDR copy
+
+When one of the two compared copies is HDR, "Match A to B" fits its HDR brightness and a saturation value to the other copy, using the scenes found in both, and shows the numbers before and after. It can be saved for that film (Explore uses it at the next scan) or as a color preset. Nothing changes unless you save.
 
 ## Color
 
