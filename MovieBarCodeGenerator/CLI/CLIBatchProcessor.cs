@@ -191,6 +191,23 @@ This parameter can be set multiple times.",
             options.Add(key + "=", help, x => arguments.CreditWords[key] = x);
         }
 
+        options.Add("animate=",
+            "A loop for each input, as MP4: 'unfold' (a bar of the strip opens into its moment and folds back) or 'compress' "
+            + "(moments are squeezed one after another into the picture). Logos and end credits are left out unless --keep-credits is given.",
+            x => arguments.Animate = x);
+
+        options.Add("animate-seconds=",
+            "Length of the loop, 10 to 120 seconds. Defaults to 30.",
+            x => arguments.AnimateSeconds = x);
+
+        options.Add("animate-size=",
+            "'1080p' (default) or '4k'.",
+            x => arguments.AnimateSize = x);
+
+        options.Add("moments=",
+            "For --animate=unfold: the moments, as times such as 0:12:30,0:47:05. Picked if not given.",
+            x => arguments.Moments = x);
+
         options.Add("background=",
             "With --layout=gallery: white (default) or black.",
             x => arguments.RawBackground = x);
@@ -483,6 +500,20 @@ This parameter can be set multiple times.",
                 Fail($"Error: {ex.Message}");
             }
         }
+        else if (expandedInputFileList.Any() && arguments.Animate != null)
+        {
+            foreach (var file in expandedInputFileList)
+            {
+                try
+                {
+                    await Task.Run(() => CreateAnimation(arguments, file));
+                }
+                catch (Exception ex)
+                {
+                    Fail($"Error processing file '{file}': {ex.Message}\nSkipping file...");
+                }
+            }
+        }
         else if (expandedInputFileList.Any() && arguments.CreditsLayout)
         {
             foreach (var file in expandedInputFileList)
@@ -655,6 +686,30 @@ This parameter can be set multiple times.",
             arguments.RawStyles ??= CanvasPrint.Shape;
             arguments.RemoveBlackBars = true;
             arguments.ColourPreset ??= CanvasPrint.Color;
+        }
+        if (arguments.Animate != null)
+        {
+            arguments.RawStyles ??= "columns";
+            arguments.Motion = new MotionSpec
+            {
+                Kind = arguments.Animate.ToLowerInvariant(),
+                Moments = MotionSpec.ReadMoments(arguments.Moments),
+                FourK = (arguments.AnimateSize ?? "1080p").ToLowerInvariant() switch
+                {
+                    "1080p" => false,
+                    "4k" => true,
+                    _ => throw new ParameterValidationException("--animate-size is '1080p' or '4k'."),
+                },
+            };
+            if (arguments.AnimateSeconds != null)
+                arguments.Motion.Seconds = Number(arguments.AnimateSeconds, MotionSpec.Longest, "--animate-seconds is from 10 to 120.");
+            arguments.Motion.Check();
+            if (arguments.Print || arguments.Wallpaper != null || arguments.Tv || arguments.CreditsLayout)
+                throw new ParameterValidationException("--animate is not for --print, --wallpaper, --tv or --layout=credits.");
+        }
+        else if (arguments.AnimateSeconds != null || arguments.AnimateSize != null || arguments.Moments != null)
+        {
+            throw new ParameterValidationException("--animate-seconds, --animate-size and --moments go with --animate.");
         }
         if (arguments.CreditsLayout)
         {
@@ -871,6 +926,59 @@ This parameter can be set multiple times.",
             Analysis = Analyse(arguments, parameters),
             Range = range,
         };
+    }
+
+    /// <summary>--animate.</summary>
+    private void CreateAnimation(RawArguments arguments, string input)
+    {
+        var outputPath = StyleOutputPath.Get(arguments.RawOutput, input.Trim('"'), "_" + arguments.Motion.Kind);
+        outputPath = Path.ChangeExtension(outputPath, ".mp4");
+        if (File.Exists(outputPath) && !arguments.Overwrite)
+        {
+            Console.WriteLine($"WARNING: skipped output file '{outputPath}' because it already exists.");
+            return;
+        }
+
+        Console.WriteLine($"Processing file '{input}':");
+        var parameters = new BarCodeParameters
+        {
+            InputPath = input.Trim('"'), RemoveBlackBars = arguments.RemoveBlackBars, KeyframesOnly = arguments.Fast,
+        };
+        var range = GetRange(arguments, parameters);
+        var analysis = Analyse(arguments, parameters);
+        var source = new PictureSource
+        {
+            Analysis = analysis, Range = range ?? new FilmRange(0, analysis.Duration), Shape = arguments.Styles[0], Colour = arguments.Colour,
+            KeepShape = arguments.KeepShape, Detail = arguments.Detail, BarWidth = LookBarWidth(arguments),
+        };
+
+        // Without a cache, the frames go to a folder of their own that is removed afterwards.
+        var temporary = arguments.NoCache ? Path.Combine(Path.GetTempPath(), "barcode-frames-" + Guid.NewGuid().ToString("N")) : null;
+        try
+        {
+            var keyFrames = new KeyFrames(
+                _ffmpegWrapper, new AnalysisCache(temporary ?? arguments.CacheDirectory), parameters.InputPath,
+                SettingsFrom(arguments, parameters), analysis, arguments.Motion.KeyFrameSide);
+            using var animation = arguments.Motion.Prepare(source, !arguments.KeepCredits, keyFrames, default, Console.WriteLine);
+            Console.WriteLine($"Writing {animation.Frames / 30.0:0} seconds of {animation.Width}x{animation.Height} video...");
+            var last = -10;
+            var progress = new SynchronousProgress(x =>
+            {
+                var percent = (int)(x * 100);
+                if (percent >= last + 10)
+                {
+                    last = percent;
+                    Console.WriteLine($"Writing: {percent}%");
+                }
+            });
+            MotionSpec.Write(_ffmpegWrapper.FfmpegExecutablePath, animation, outputPath, default, progress);
+            Console.WriteLine($"File '{outputPath}' saved successfully!");
+        }
+        finally
+        {
+            if (temporary != null && Directory.Exists(temporary))
+                Directory.Delete(temporary, true);
+        }
     }
 
     /// <summary>The words of a credits poster: what was typed, over what the .nfo beside the film says.</summary>
@@ -1125,7 +1233,7 @@ This parameter can be set multiple times.",
             Console.WriteLine($"File '{file}' saved successfully!");
     }
 
-    private MovieAnalysis Analyse(RawArguments arguments, BarCodeParameters parameters)
+    private static AnalysisSettings SettingsFrom(RawArguments arguments, BarCodeParameters parameters)
     {
         var settings = new AnalysisSettings
         {
@@ -1141,7 +1249,12 @@ This parameter can be set multiple times.",
             }
             settings.SampleCount = samples;
         }
+        return settings;
+    }
 
+    private MovieAnalysis Analyse(RawArguments arguments, BarCodeParameters parameters)
+    {
+        var settings = SettingsFrom(arguments, parameters);
         var cache = arguments.NoCache ? null : new AnalysisCache(arguments.CacheDirectory);
         var lastPercent = -10;
         var progress = new SynchronousProgress(x =>
@@ -1528,6 +1641,11 @@ class RawArguments
     public string RawLayout { get; set; }
     public string RawBackground { get; set; }
     public bool Gallery { get; set; }
+    public string Animate { get; set; }
+    public string AnimateSeconds { get; set; }
+    public string AnimateSize { get; set; }
+    public string Moments { get; set; }
+    public MotionSpec Motion { get; set; }
     public bool CreditsLayout => string.Equals(RawLayout, "credits", StringComparison.OrdinalIgnoreCase);
     public Dictionary<string, string> CreditWords { get; } = new();
     public bool Dark { get; set; }

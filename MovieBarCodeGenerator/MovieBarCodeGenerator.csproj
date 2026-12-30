@@ -78,6 +78,10 @@
     <Compile Include="GUI\PaletteForm.cs" />
     <Compile Include="GUI\CreditsForm.cs" />
     <Compile Include="Core\Library\Nfo.cs" />
+    <Compile Include="Core\Analysis\Moments.cs" />
+    <Compile Include="Core\Export\KeyFrames.cs" />
+    <Compile Include="Core\Export\Animation.cs" />
+    <Compile Include="Core\Export\MotionSpec.cs" />
     <Compile Include="Core\Rendering\CreditsPoster.cs" />
     <Compile Include="Core\Colour\FilmSettings.cs" />
     <Compile Include="Core\Analysis\Comparison.cs" />

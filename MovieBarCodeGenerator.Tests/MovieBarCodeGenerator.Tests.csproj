@@ -67,6 +67,7 @@
     <Compile Include="CircleTests.cs" />
     <Compile Include="PaletteTests.cs" />
     <Compile Include="CreditsTests.cs" />
+    <Compile Include="MotionTests.cs" />
     <Compile Include="MatchTests.cs" />
   </ItemGroup>
   <ItemGroup>

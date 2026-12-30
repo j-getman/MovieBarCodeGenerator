@@ -139,11 +139,18 @@ public class TvSpec
             return entry.Item2;
         }
 
+        WriteVideo(ffmpeg, path, FrameCount(stills), (n, frame) => Frame(n, stills, Still, frame), cancellationToken, progress);
+    }
+
+    /// <summary>Give FFmpeg the frames one by one, as 16 bit RGB; the file appears only when it is whole.</summary>
+    public void WriteVideo(
+        string ffmpeg, string path, int frames, Action<int, ushort[]> draw,
+        CancellationToken cancellationToken = default, IProgress<double> progress = null)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
         // FFmpeg reads "-i pipe:0"; its messages are kept for the report.
         var temporary = path + ".part";
         var errors = new StringBuilder();
-        var frames = FrameCount(stills);
         var frame = new ushort[Width * Height * 3];
         var bytes = new byte[frame.Length * (Hevc ? 2 : 1)];
         using var process = new Process
@@ -169,7 +176,7 @@ public class TvSpec
             for (int n = 0; n < frames; n++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Frame(n, stills, Still, frame);
+                draw(n, frame);
                 if (Hevc)
                 {
                     Buffer.BlockCopy(frame, 0, bytes, 0, bytes.Length);

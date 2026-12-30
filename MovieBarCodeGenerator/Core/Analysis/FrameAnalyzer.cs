@@ -189,7 +189,7 @@ public class FrameAnalyzer
             + $" -filter_complex {ProcessArguments.Quote(graph)} -map [out] -f rawvideo -pix_fmt rgb24 -";
     }
 
-    private static string Relabel(AnalysisSettings settings)
+    internal static string Relabel(AnalysisSettings settings)
     {
         var parts = new List<string>();
         if (settings.Matrix != null)
