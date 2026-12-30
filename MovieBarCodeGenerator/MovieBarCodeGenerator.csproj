@@ -76,6 +76,9 @@
     <Compile Include="Core\Analysis\FilmPalette.cs" />
     <Compile Include="Core\Export\PaletteFiles.cs" />
     <Compile Include="GUI\PaletteForm.cs" />
+    <Compile Include="GUI\CreditsForm.cs" />
+    <Compile Include="Core\Library\Nfo.cs" />
+    <Compile Include="Core\Rendering\CreditsPoster.cs" />
     <Compile Include="Core\Colour\FilmSettings.cs" />
     <Compile Include="Core\Analysis\Comparison.cs" />
     <Compile Include="Core\Rendering\ComparisonRenderer.cs" />

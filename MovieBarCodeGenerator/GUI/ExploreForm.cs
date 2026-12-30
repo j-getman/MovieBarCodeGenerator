@@ -46,7 +46,7 @@ public class ExploreForm : Form
     private readonly SizePicker _size = new(WindowSize);
     private readonly ComboBox _layout = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 105 };
     private readonly ComboBox _color = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
-    private const int PlainLayout = 0, GalleryLayout = 1, PrintLayout = 2, WallpaperLayout = 3;
+    private const int PlainLayout = 0, GalleryLayout = 1, PrintLayout = 2, WallpaperLayout = 3, CreditsLayout = 4;
     private const string AsFilmed = "As filmed", CustomColor = "Custom";
     private readonly Button _print = new() { Text = "Print...", AutoSize = true, Enabled = false };
     private readonly Button _wallpaper = new() { Text = "Wallpaper...", AutoSize = true, Enabled = false };
@@ -57,6 +57,9 @@ public class ExploreForm : Form
     private int _samples = AnalysisSettings.DefaultSampleCount;
     private bool _choosingColor;
     private bool Gallery => _layout.SelectedIndex == GalleryLayout;
+    private bool Credits => _layout.SelectedIndex == CreditsLayout;
+    private readonly Button _posterText = new() { Text = "Poster text...", AutoSize = true, Enabled = false };
+    private CreditsForm _creditsForm;
     private readonly CheckBox _dark = new() { Text = "Black", AutoSize = true, Enabled = false };
     private readonly TextBox _title = new() { Width = 150, Enabled = false };
     private readonly TextBox _year = new() { Width = 45, Enabled = false };
@@ -119,7 +122,7 @@ public class ExploreForm : Form
         {
             Caption("Shape:"), _style, _circle,
             Caption("Color:"), _color,
-            Caption("Layout:"), _layout,
+            Caption("Layout:"), _layout, _posterText,
             Caption("Save size:"), _size,
             Caption("Bar width:"), _barWidth,
             Caption("Trim start:"), _trimStart,
@@ -131,7 +134,7 @@ public class ExploreForm : Form
         toolbar.SetFlowBreak(_under, true);
         toolbar.Controls.AddRange(new Control[] { _canvas, _canvasTrim, Caption("Bar detail (Smooth):"), _detail, Caption("Wrap margin (in):"), _wrap });
 
-        _layout.Items.AddRange(new object[] { "Plain", "Gallery poster", "Print", "Wallpaper" });
+        _layout.Items.AddRange(new object[] { "Plain", "Gallery poster", "Print", "Wallpaper", "Credits poster" });
         _layout.SelectedIndex = PlainLayout;
         FillColors();
         _color.SelectedIndex = 0;
@@ -158,6 +161,7 @@ public class ExploreForm : Form
                 await SavePicture();
         };
         _colourButton.Click += (s, e) => ShowColour();
+        _posterText.Click += (s, e) => ShowPosterText();
         _compare.Click += async (s, e) => await Compare();
         _paletteButton.Click += async (s, e) => await ShowPalette();
         _style.SelectedIndexChanged += async (s, e) =>
@@ -369,6 +373,29 @@ public class ExploreForm : Form
         _choosingColor = false;
     }
 
+    private void ShowPosterText()
+    {
+        if (_creditsForm == null)
+            return;
+        if (!_creditsForm.Visible)
+            _creditsForm.Show(this);
+        _creditsForm.Activate();
+    }
+
+    /// <summary>The words of the .nfo beside the film, else what its name says; the rest can be typed.</summary>
+    private void NewCredits(string path)
+    {
+        _creditsForm?.Dispose();
+        var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
+        var info = Nfo.For(path) ?? new CreditsInfo();
+        if (info.Title.Length == 0)
+            info.Title = title;
+        if (info.Year.Length == 0)
+            info.Year = year ?? "";
+        _creditsForm = new CreditsForm(path, info);
+        _creditsForm.Changed += async () => await Restyle();
+    }
+
     private void ShowColour()
     {
         EnsureColour();
@@ -482,6 +509,8 @@ public class ExploreForm : Form
             }
             _colour?.Scanned();
             _save.Enabled = _paletteButton.Enabled = _compare.Enabled = _print.Enabled = _wallpaper.Enabled = _tv.Enabled = true;
+            NewCredits(path);
+            _posterText.Enabled = Credits;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
             _title.Text = title;
             _year.Text = year ?? "";
@@ -534,14 +563,16 @@ public class ExploreForm : Form
     private async Task ToggleLayout()
     {
         _dark.Enabled = _title.Enabled = _year.Enabled = _under.Enabled = Gallery;
-        if (Gallery && (_size.Choice == WindowSize || _size.Choice == CanvasPrint.Size))
+        _posterText.Enabled = Credits && _creditsForm != null;
+        var upright = Gallery || Credits;
+        if (upright && (_size.Choice == WindowSize || _size.Choice == CanvasPrint.Size))
             _size.Choice = "4x5";
-        else if (!Gallery && _size.Choice == "4x5")
+        else if (!upright && _size.Choice == "4x5")
             _size.Choice = WindowSize;
         if (_layout.SelectedIndex == PrintLayout && _size.Choice == WindowSize)
             _size.Choice = CanvasPrint.Size;
         else if (_layout.SelectedIndex != PrintLayout && _size.Choice == CanvasPrint.Size)
-            _size.Choice = Gallery ? "4x5" : WindowSize;
+            _size.Choice = upright ? "4x5" : WindowSize;
         await Restyle();
     }
 
@@ -552,8 +583,20 @@ public class ExploreForm : Form
     private static Bitmap Draw(
         MovieAnalysis analysis, IAnalysisRenderer style, Size size, int barWidth, FilmRange range,
         (string Title, string Year, string Under, bool Dark)? poster, ColourSettings colour, bool keepShape,
-        List<(Rectangle Area, PixelImage Picture)> layers = null, double detail = 1)
+        List<(Rectangle Area, PixelImage Picture)> layers = null, double detail = 1, CreditsInfo credits = null)
     {
+        if (credits != null)
+        {
+            // Words are set at a size fit to read and scaled down, so that a small preview is laid out like the print.
+            var scale = Math.Max(1, 1600.0 / Math.Max(size.Width, size.Height));
+            var sheet = CreditsPoster.Draw(credits, analysis, range, style,
+                (int)Math.Round(size.Width * scale), (int)Math.Round(size.Height * scale), colour, Math.Max(1, (int)Math.Round(barWidth * scale)), keepShape);
+            if (scale == 1)
+                return sheet;
+            using (sheet)
+                return new Bitmap(sheet, size);
+        }
+
         if (poster == null)
         {
             var settings = Settings(size, barWidth, range);
@@ -593,6 +636,7 @@ public class ExploreForm : Form
         var keepShape = _keepShape.Checked;
         var style = SelectedStyle;
         var poster = Poster();
+        var credits = Credits ? _creditsForm?.Info.Copy() : null;
         try
         {
             var target = TargetSize();
@@ -610,7 +654,7 @@ public class ExploreForm : Form
                     analysis = CanvasTrim.Apply(analysis, ref range, out var cuts);
                     note = $"Left out: {CanvasTrim.Describe(cuts)}. Untick 'Trim logos and end credits' to keep it.";
                 }
-                return Draw(analysis, style, size, barWidth, range, poster, colour, keepShape, null, detail);
+                return Draw(analysis, style, size, barWidth, range, poster, colour, keepShape, null, detail, credits);
             });
             if (IsDisposed || version != _renderVersion && !_renderAgain)
             {
@@ -622,7 +666,7 @@ public class ExploreForm : Form
             _preview.Image = bitmap;
             previous?.Dispose();
             // Hovering reads times off a plain picture only.
-            _shownStyle = poster == null ? style : null;
+            _shownStyle = poster == null && credits == null ? style : null;
             _shownSize = size;
             _shownRange = range;
             _shownAnalysis = analysis;
@@ -775,6 +819,7 @@ public class ExploreForm : Form
             BarWidth = (int)_barWidth.Value,
             Detail = (double)_detail.Value / 100,
             KeepShape = _keepShape.Checked,
+            Credits = Credits ? _creditsForm?.Info.Copy() : null,
             Poster = Gallery ? new PosterWords { Title = _title.Text, Year = _year.Text, Under = _under.Text, Dark = _dark.Checked } : null,
         };
     }
@@ -786,7 +831,7 @@ public class ExploreForm : Form
         try
         {
             var source = CurrentSource();
-            using var dialog = new PrintForm(_printSpec, Gallery, source.Analysis, source.Range, source.BarWidth);
+            using var dialog = new PrintForm(_printSpec, Gallery || Credits, source.Analysis, source.Range, source.BarWidth);
             var answer = dialog.ShowDialog(this);
             if (answer == DialogResult.Retry && dialog.FinerScan is { } samples)
             {
@@ -900,6 +945,7 @@ public class ExploreForm : Form
             var target = TargetSize();
             var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
             var (barWidth, poster) = ((int)_barWidth.Value, Poster());
+            var credits = Credits ? _creditsForm?.Info.Copy() : null;
             var colour = _colour?.Settings.OrNull();
             var keepShape = _keepShape.Checked;
             var (trim, detail) = (_canvasTrim.Checked, (double)_detail.Value / 100);
@@ -911,7 +957,7 @@ public class ExploreForm : Form
                 var layers = new List<(Rectangle Area, PixelImage Picture)>();
                 if (trim)
                     analysis = CanvasTrim.Apply(analysis, ref range, out _);
-                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster, colour, keepShape, layers, detail);
+                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster, colour, keepShape, layers, detail, credits);
                 ImageWriter.Save(bitmap, path, colour, dpi, layers, wrap);
             });
             _status.Text = $"Saved '{path}'.";
@@ -932,6 +978,7 @@ public class ExploreForm : Form
     {
         _scanCancellation?.Cancel();
         _resizeTimer.Dispose();
+        _creditsForm?.Dispose();
         _preview.Image?.Dispose();
         _frame.Image?.Dispose();
         base.OnFormClosed(e);

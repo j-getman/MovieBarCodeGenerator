@@ -159,7 +159,8 @@ This parameter can be set multiple times.",
             x => arguments.Heading = x);
 
         options.Add("layout=",
-            "'plain' (default), 'gallery': a print-like poster on white, 'print' (as --print) or 'wallpaper'. With --poster, strips of all the inputs "
+            "'plain' (default), 'gallery': a print-like poster on white, 'credits': title, year, art, director and cast with a strip of the film as signature, "
+            + "'print' (as --print) or 'wallpaper'. With gallery and --poster, strips of all the inputs "
             + "(a grid with --style=disc); with --library, season, show and series posters and one disc per film; "
             + "otherwise one disc per input. Default size: 2400x3000.",
             x =>
@@ -171,6 +172,24 @@ This parameter can be set multiple times.",
                     default: arguments.RawLayout = x; break;
                 }
             });
+
+        foreach (var (option, help) in new[]
+        {
+            ("director", "With --layout=credits, as are the options that follow. Words not given come from the .nfo beside the film (title and year else from its name); "
+                + "an empty value leaves a line out. --heading gives the title and --year the year."),
+            ("writer", "Writer."),
+            ("cast", "Cast, names separated by ';'."),
+            ("plot", "A short plot."),
+            ("quote", "A line at the top."),
+            ("rating", "A rating, as plain text."),
+            ("art", "A picture file of yours as the art, instead of the film's shape."),
+            ("title-image", "A picture file of yours in place of the typed title."),
+            ("paper", "Paper: " + string.Join(", ", CreditsInfo.Papers.Select(x => "'" + x.Name + "'")) + ". Defaults to Off-white."),
+        })
+        {
+            var key = option;
+            options.Add(key + "=", help, x => arguments.CreditWords[key] = x);
+        }
 
         options.Add("background=",
             "With --layout=gallery: white (default) or black.",
@@ -464,6 +483,20 @@ This parameter can be set multiple times.",
                 Fail($"Error: {ex.Message}");
             }
         }
+        else if (expandedInputFileList.Any() && arguments.CreditsLayout)
+        {
+            foreach (var file in expandedInputFileList)
+            {
+                try
+                {
+                    await Task.Run(() => CreateCredits(arguments, file));
+                }
+                catch (Exception ex)
+                {
+                    Fail($"Error processing file '{file}': {ex.Message}\nSkipping file...");
+                }
+            }
+        }
         else if (expandedInputFileList.Any() && arguments.Gallery && !arguments.Poster && !arguments.Compare)
         {
             foreach (var file in expandedInputFileList)
@@ -558,8 +591,13 @@ This parameter can be set multiple times.",
             case "classic":
             case "plain": break;
             case "gallery": arguments.Gallery = true; break;
-            default: throw new ParameterValidationException("--layout is 'plain', 'gallery', 'print' or 'wallpaper'.");
+            case "credits": break;
+            default: throw new ParameterValidationException("--layout is 'plain', 'gallery', 'credits', 'print' or 'wallpaper'.");
         }
+        if (arguments.CreditsLayout && (arguments.Poster || arguments.Compare || arguments.Library != null))
+            throw new ParameterValidationException("--layout=credits makes one poster per film: not with --poster, --compare or --library.");
+        if (!arguments.CreditsLayout && arguments.CreditWords.Count > 0)
+            throw new ParameterValidationException($"--{arguments.CreditWords.Keys.First()} goes with --layout=credits.");
         switch ((arguments.RawBackground ?? "white").ToLowerInvariant())
         {
             case "white": break;
@@ -618,6 +656,11 @@ This parameter can be set multiple times.",
             arguments.RemoveBlackBars = true;
             arguments.ColourPreset ??= CanvasPrint.Color;
         }
+        if (arguments.CreditsLayout)
+        {
+            arguments.RawStyles ??= "smooth";
+            arguments.RawSize ??= arguments.Print ? "18x24in" : "2400x3200";
+        }
         if (arguments.Print || arguments.Wallpaper != null || arguments.Tv)
             arguments.RawStyles ??= "columns";
         if (arguments.Print)
@@ -668,12 +711,13 @@ This parameter can be set multiple times.",
                     var (title, year) = PosterText.TitleAndYear(name, arguments.Year);
                     words = new PosterWords { Title = arguments.Heading ?? title, Year = year, Under = arguments.Subtitle, Dark = arguments.Dark };
                 }
+                var credits = arguments.CreditsLayout ? CreditsFrom(arguments, parameters.InputPath) : null;
                 foreach (var shape in arguments.Styles)
                 sources.Add((new PictureSource
                 {
                     Analysis = analysis, Range = range, Shape = shape, Colour = arguments.Colour, KeepShape = arguments.KeepShape,
                     BarWidth = int.TryParse(arguments.RawBarWidth, out var bar) && bar > 0 ? bar : 1,
-                    Detail = arguments.Detail, Poster = words,
+                    Detail = arguments.Detail, Poster = words, Credits = credits,
                 }, name + shape.FileNameSuffix, parameters.InputPath));
             }
             catch (Exception ex)
@@ -827,6 +871,51 @@ This parameter can be set multiple times.",
             Analysis = Analyse(arguments, parameters),
             Range = range,
         };
+    }
+
+    /// <summary>The words of a credits poster: what was typed, over what the .nfo beside the film says.</summary>
+    private static CreditsInfo CreditsFrom(RawArguments arguments, string input)
+    {
+        var path = input.Trim('"');
+        var info = Nfo.For(path) ?? new CreditsInfo();
+        var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
+        if (info.Title.Length == 0)
+            info.Title = title;
+        if (info.Year.Length == 0)
+            info.Year = year ?? "";
+        info.Title = arguments.Heading ?? info.Title;
+        info.Year = arguments.Year ?? info.Year;
+        string Typed(string name, string otherwise) => arguments.CreditWords.TryGetValue(name, out var value) ? value.Trim('"') : otherwise;
+        info.Director = Typed("director", info.Director);
+        info.Writer = Typed("writer", info.Writer);
+        info.Cast = arguments.CreditWords.ContainsKey("cast")
+            ? string.Join("\n", Typed("cast", "").Split(';').Select(x => x.Trim()).Where(x => x.Length > 0))
+            : info.Cast;
+        info.Plot = Typed("plot", info.Plot);
+        info.Quote = Typed("quote", info.Quote);
+        info.Rating = Typed("rating", info.Rating);
+        info.Art = Typed("art", info.Art);
+        info.TitleImage = Typed("title-image", info.TitleImage);
+        info.Paper = Typed("paper", info.Paper);
+        return info;
+    }
+
+    private void CreateCredits(RawArguments arguments, string input)
+    {
+        var outputPath = StyleOutputPath.Get(arguments.RawOutput, input.Trim('"'), "_poster");
+        if (File.Exists(outputPath) && !arguments.Overwrite)
+        {
+            Console.WriteLine($"WARNING: skipped output file '{outputPath}' because it already exists.");
+            return;
+        }
+
+        var look = LookFrom(arguments);
+        var film = ReadFilm(arguments, input);
+        using var bitmap = CreditsPoster.Draw(
+            CreditsFrom(arguments, input.Trim('"')), film.Analysis, film.Range, arguments.Styles[0], look.Width, look.Height,
+            arguments.Colour, LookBarWidth(arguments), arguments.KeepShape);
+        Save(bitmap, outputPath, arguments);
+        Console.WriteLine($"File '{outputPath}' saved successfully!");
     }
 
     /// <summary>The gallery layout of one film: a large disc, or strips in the style asked for.</summary>
@@ -1439,6 +1528,8 @@ class RawArguments
     public string RawLayout { get; set; }
     public string RawBackground { get; set; }
     public bool Gallery { get; set; }
+    public bool CreditsLayout => string.Equals(RawLayout, "credits", StringComparison.OrdinalIgnoreCase);
+    public Dictionary<string, string> CreditWords { get; } = new();
     public bool Dark { get; set; }
     public bool Labels { get; set; }
     public string Subtitle { get; set; }

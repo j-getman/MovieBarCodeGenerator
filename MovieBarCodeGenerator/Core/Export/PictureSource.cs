@@ -41,6 +41,8 @@ public class PictureSource
     public bool KeepShape { get; set; }
     /// <summary>Null for the plain picture, edge to edge; otherwise a gallery poster.</summary>
     public PosterWords Poster { get; set; }
+    /// <summary>Set for a credits poster; it takes the place of <see cref="Poster"/>.</summary>
+    public CreditsInfo Credits { get; set; }
     /// <summary>Set to draw something else: given width, height and whether the paper is black.</summary>
     public Func<int, int, bool, Raster> Custom { get; set; }
 
@@ -58,6 +60,11 @@ public class PictureSource
     {
         if (Custom != null)
             return Custom(width, height, black);
+        if (Credits != null)
+        {
+            using var sheet = CreditsPoster.Draw(Credits, Analysis, Range, Shape, width, height, Colour, BarWidth, KeepShape);
+            return From(sheet, Colour);
+        }
         if (Poster == null)
         {
             var settings = new RenderSettings

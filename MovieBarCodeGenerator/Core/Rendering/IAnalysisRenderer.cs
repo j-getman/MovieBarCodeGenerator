@@ -50,6 +50,8 @@ public class RenderSettings
     public System.Drawing.Color Background { get; set; } = System.Drawing.Color.White;
     /// <summary>Columns and slit scan: leave the bars of shots that had them empty instead of stretching.</summary>
     public bool KeepShape { get; set; }
+    /// <summary>Rings and spirals: show <see cref="Background"/> where they leave the frame empty, instead of black.</summary>
+    public bool OnPaper { get; set; }
     /// <summary>Null to change nothing; see <see cref="ColourSettings.OrNull"/>.</summary>
     public ColourSettings Colour { get; set; }
     /// <summary>

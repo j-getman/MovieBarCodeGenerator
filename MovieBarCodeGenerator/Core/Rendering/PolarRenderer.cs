@@ -150,6 +150,8 @@ public class PolarRenderer : ICircular
                     var from = Math.Max(0, Math.Min(1 - footprint, time - footprint / 2));
                     integral.Add(colour, from, from + footprint, row, share);
                 }
+                if (settings.OnPaper && share < 1)
+                    AddPaper(colour, settings, 1 - share);
                 image.Set(x, y, image.Encode(colour[0], colour[1], colour[2]));
             }
         }
@@ -168,6 +170,7 @@ public class PolarRenderer : ICircular
             for (int x = 0; x < width; x++)
             {
                 Array.Clear(colour, 0, 3);
+                var covered = 0;
                 // Four samples per pixel, mixed in linear light, give smooth edges.
                 for (int s = 0; s < 4; s++)
                 {
@@ -175,6 +178,7 @@ public class PolarRenderer : ICircular
                     var dy = (y + 0.25 + 0.5 * (s / 2) - placed.Y) / half;
                     if (Locate(placed, Math.Sqrt(dx * dx + dy * dy), placed.Along(dx, dy), out var time, out var across))
                     {
+                        covered++;
                         if (placed.Inward)
                             time = 1 - time;
                         var column = columns[Math.Max(0, Math.Min(SpiralSteps - 1, (int)(time * SpiralSteps)))];
@@ -184,10 +188,19 @@ public class PolarRenderer : ICircular
                         colour[2] += column[row + 2];
                     }
                 }
+                if (settings.OnPaper && covered < 4)
+                    AddPaper(colour, settings, 4 - covered);
                 image.Set(x, y, image.Encode(colour[0] / 4, colour[1] / 4, colour[2] / 4));
             }
         }
         return image;
+    }
+
+    private static void AddPaper(double[] colour, RenderSettings settings, double share)
+    {
+        colour[0] += ColorSpaces.ToLinear(settings.Background.R) * share;
+        colour[1] += ColorSpaces.ToLinear(settings.Background.G) * share;
+        colour[2] += ColorSpaces.ToLinear(settings.Background.B) * share;
     }
 
     /// <param name="time">Fraction of the film.</param>
