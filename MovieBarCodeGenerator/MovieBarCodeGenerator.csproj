@@ -68,6 +68,8 @@
     <Compile Include="Core\ProcessArguments.cs" />
     <Compile Include="GUI\ColourForm.cs" />
     <Compile Include="GUI\CompareForm.cs" />
+    <Compile Include="GUI\CircleForm.cs" />
+    <Compile Include="GUI\ShapeList.cs" />
     <Compile Include="Core\Analysis\Shapes.cs" />
     <Compile Include="Core\Analysis\ToneMapChain.cs" />
     <Compile Include="Core\Analysis\HdrMatch.cs" />
@@ -83,6 +85,7 @@
     <Compile Include="Core\Library\PosterText.cs" />
     <Compile Include="Core\Analysis\RepeatFinder.cs" />
     <Compile Include="Core\Rendering\DiscRenderer.cs" />
+    <Compile Include="Core\Rendering\CircleShape.cs" />
     <Compile Include="Core\Rendering\GalleryFonts.cs" />
     <Compile Include="Core\Rendering\PosterPalette.cs" />
     <Compile Include="Core\Rendering\GalleryComposer.cs" />
@@ -133,6 +136,7 @@
     </Compile>
     <Compile Include="Core\BarCodeParametersValidator.cs" />
     <Compile Include="CLI\CLIBatchProcessor.cs" />
+    <Compile Include="CLI\CircleOptions.cs" />
     <Compile Include="Core\Colour\CanvasLook.cs" />
     <Compile Include="Core\Analysis\CanvasTrim.cs" />
     <Compile Include="Core\Rendering\WrapMargin.cs" />

@@ -255,6 +255,34 @@ This parameter can be set multiple times.",
             "Smooth shape: 100 for bars of --barwidth (default), 0 for one bar per shot, in between for fewer, wider bars.",
             x => arguments.RawDetail = x);
 
+        options.Add("arc=",
+            "Disc and rings: how much of the circle, 30 to 360 degrees.",
+            x => arguments.Circle["arc"] = x);
+
+        options.Add("start-angle=",
+            "Disc and rings: where the circle or its part starts, in degrees clockwise from the top.",
+            x => arguments.Circle["start"] = x);
+
+        options.Add("direction=",
+            "Disc, rings, spiral: cw or ccw around; out (default) or in for time from the center out or from the outside in.",
+            x => arguments.Circle["direction"] = x);
+
+        options.Add("hole=",
+            "Disc, rings, spiral: the empty center, 0 to 90 percent of the radius.",
+            x => arguments.Circle["hole"] = x);
+
+        options.Add("framing=",
+            "Rings and spiral: whole (default), close (center near a corner), sweep (center far outside) or free.",
+            x => arguments.Circle["framing"] = x);
+
+        options.Add("center=",
+            "With --framing free: the center as x,y in percent of width and height; may lie outside 0 to 100.",
+            x => arguments.Circle["center"] = x);
+
+        options.Add("zoom=",
+            "With a filling --framing: 1 as framed, more looks closer (0.2 to 8).",
+            x => arguments.Circle["zoom"] = x);
+
         options.Add("source-matrix=",
             "For wrongly tagged files: bt601, bt709 or bt2020. Needs a new scan.",
             x => arguments.Source.Matrix = x);
@@ -339,9 +367,9 @@ This parameter can be set multiple times.",
         }
         try
         {
-            arguments.Styles = StyleCatalog.Parse(arguments.RawStyles ?? "");
+            arguments.Styles = CircleOptions.Apply(StyleCatalog.Parse(arguments.RawStyles ?? ""), arguments.Circle);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException || ex is ParameterValidationException)
         {
             Console.WriteLine($"Error: {ex.Message}\n");
             return;
@@ -774,7 +802,7 @@ This parameter can be set multiple times.",
         var film = ReadFilm(arguments, input);
         var name = arguments.Heading ?? film.Title;
         using var bitmap = style == null || style is DiscRenderer
-            ? GalleryComposer.Single(film, name, arguments.Year, arguments.Subtitle, look)
+            ? GalleryComposer.Single(film, name, arguments.Year, arguments.Subtitle, look, (DiscRenderer)style)
             : GalleryComposer.Strips(
                 new[] { new SheetRow { Title = film.Title, Load = () => film } }, style, LookBarWidth(arguments),
                 new GalleryText { Title = name, Side = arguments.Subtitle, Year = arguments.Year }, look);
@@ -1203,7 +1231,7 @@ This parameter can be set multiple times.",
         }).ToList();
         look.Labels |= arguments.Compare;
         return style is DiscRenderer
-            ? GalleryComposer.Discs(rows, text, look)
+            ? GalleryComposer.Discs(rows, text, look, disc: (DiscRenderer)style)
             : GalleryComposer.Strips(rows, style, LookBarWidth(arguments), text, look);
     }
 
@@ -1342,6 +1370,7 @@ class RawArguments
     public bool RemoveBlackBars { get; set; }
     public bool KeepShape { get; set; }
     public string RawWhite { get; set; }
+    public Dictionary<string, string> Circle { get; } = new();
     public bool Fast { get; set; }
     public string RawTrimStart { get; set; }
     public string RawTrimEnd { get; set; }

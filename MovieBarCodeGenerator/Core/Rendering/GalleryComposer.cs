@@ -137,7 +137,7 @@ public static class GalleryComposer
     /// <summary>A grid of discs, numbered underneath.</summary>
     public static Bitmap Discs(
         IReadOnlyList<SheetRow> rows, GalleryText text, GalleryLook look,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, DiscRenderer disc = null)
     {
         if (rows.Count == 0)
             throw new ArgumentException("No film.");
@@ -172,7 +172,7 @@ public static class GalleryComposer
             var down = rowsOfDiscs == 1 ? 0 : Math.Min((area.Height - rowsOfDiscs * (side + label)) / (rowsOfDiscs - 1), side * 0.25);
             var blockHeight = rowsOfDiscs * (side + label) + (rowsOfDiscs - 1) * down;
             var startY = area.Top + (area.Height - blockHeight) / 2;
-            var style = new DiscRenderer();
+            var style = disc ?? new DiscRenderer();
             for (int i = 0; i < rows.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -189,7 +189,7 @@ public static class GalleryComposer
     }
 
     /// <summary>One episode or film: a large disc, its name and year, and the show under it.</summary>
-    public static Bitmap Single(PosterFilm film, string name, string year, string show, GalleryLook look)
+    public static Bitmap Single(PosterFilm film, string name, string year, string show, GalleryLook look, DiscRenderer disc = null)
     {
         var unit = Unit(look);
         var bitmap = New(look, out var graphics);
@@ -205,7 +205,7 @@ public static class GalleryComposer
             var spare = Math.Max(0, height - (200 * unit + side + textBlock));
             var top = 200 * unit + spare / 2;
             var square = new Rectangle((int)((width - side) / 2), (int)top, (int)side, (int)side);
-            Draw(graphics, new SheetRow { Load = () => film }, new DiscRenderer(), Grow(square), 1, look, new Facts());
+            Draw(graphics, new SheetRow { Load = () => film }, disc ?? new DiscRenderer(), Grow(square), 1, look, new Facts());
 
             var baseline = top + side + 400 * unit;
             var upper = (name ?? "").ToUpperInvariant();

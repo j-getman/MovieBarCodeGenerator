@@ -108,7 +108,7 @@ public class ExploreForm : Form
 
         _input.Text = inputPath;
         _crop.Checked = removeBlackBars;
-        _style.Items.AddRange(StyleCatalog.All.Select(x => (object)x.DisplayName).ToArray());
+        ShapeList.Fill(_style);
         _style.SelectedIndex = 0;
 
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
@@ -117,7 +117,7 @@ public class ExploreForm : Form
         toolbar.SetFlowBreak(_fast, true);
         toolbar.Controls.AddRange(new Control[]
         {
-            Caption("Shape:"), _style,
+            Caption("Shape:"), _style, _circle,
             Caption("Color:"), _color,
             Caption("Layout:"), _layout,
             Caption("Save size:"), _size,
@@ -159,7 +159,16 @@ public class ExploreForm : Form
         };
         _colourButton.Click += (s, e) => ShowColour();
         _compare.Click += async (s, e) => await Compare();
-        _style.SelectedIndexChanged += async (s, e) => await Restyle();
+        _style.SelectedIndexChanged += async (s, e) =>
+        {
+            ShowCircle();
+            await Restyle();
+        };
+        _circle.Click += (s, e) => OpenCircle();
+        _preview.MouseDown += (s, e) => StartDrag(e);
+        _preview.MouseUp += (s, e) => _dragFrom = null;
+        _preview.MouseEnter += (s, e) => _preview.Focus();
+        _preview.MouseWheel += async (s, e) => await ZoomCircle(e.Delta);
         _size.Changed += async (s, e) => await Restyle();
         _layout.SelectedIndexChanged += async (s, e) => await ToggleLayout();
         _color.DropDown += (s, e) => FillColors();
@@ -181,12 +190,98 @@ public class ExploreForm : Form
         _detail.ValueChanged += async (s, e) => await Restyle();
         _preview.SizeChanged += (s, e) => { _resizeTimer.Stop(); _resizeTimer.Start(); };
         _resizeTimer.Tick += async (s, e) => { _resizeTimer.Stop(); await Restyle(); };
-        _preview.MouseMove += (s, e) => ShowMoment(e.Location);
+        _preview.MouseMove += async (s, e) =>
+        {
+            if (_dragFrom != null)
+                await DragCircle(e.Location);
+            else
+                ShowMoment(e.Location);
+        };
         DragEnter += (s, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         DragDrop += (s, e) => _input.Text = ((string[])e.Data.GetData(DataFormats.FileDrop)).FirstOrDefault() ?? _input.Text;
     }
 
-    private IAnalysisRenderer SelectedStyle => StyleCatalog.All[_style.SelectedIndex];
+    private readonly Button _circle = new() { Text = "Circle...", AutoSize = true, Enabled = false };
+    private readonly Dictionary<string, CircleShape> _shapes = new();
+    private CircleForm _circleForm;
+    private (Point Mouse, CircleShape Shape)? _dragFrom;
+
+    private IAnalysisRenderer SelectedStyle
+    {
+        get
+        {
+            var style = StyleCatalog.All[_style.SelectedIndex];
+            return style is ICircular round && _shapes.TryGetValue(style.Name, out var shape) ? round.With(shape.Copy()) : style;
+        }
+    }
+
+    private void ShowCircle()
+    {
+        var style = SelectedStyle;
+        _circle.Enabled = style is ICircular;
+        _circleForm?.Show(style, style is DiscRenderer ? DiscRenderer.Hole : style.Name == "spiral" ? 0.14 : 0.16);
+    }
+
+    private void OpenCircle()
+    {
+        if (_circleForm == null)
+        {
+            _circleForm = new CircleForm { StartPosition = FormStartPosition.Manual, Location = new Point(Math.Max(0, Right - 380), Top + 90) };
+            _circleForm.Changed += async shape => await ChangeCircle(shape);
+        }
+        ShowCircle();
+        if (!_circleForm.Visible)
+            _circleForm.Show(this);
+        _circleForm.Activate();
+    }
+
+    private async Task ChangeCircle(CircleShape shape)
+    {
+        var name = StyleCatalog.All[_style.SelectedIndex].Name;
+        if (shape == null)
+            _shapes.Remove(name);
+        else
+            _shapes[name] = shape;
+        ShowCircle();
+        await Restyle();
+    }
+
+    /// <summary>Rings and spirals are moved by dragging the picture: this takes their centre where it is.</summary>
+    private void StartDrag(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || _analysis == null || Gallery || SelectedStyle is not PolarRenderer round)
+            return;
+        var shape = round.Shape.Copy();
+        if (shape.Framing != CircleFraming.Free)
+        {
+            var placed = shape.Place(_shownSize.Width, _shownSize.Height, 0, 0.96);
+            shape.Framing = CircleFraming.Free;
+            shape.CentreX = 0.5 + (placed.X / _shownSize.Width - 0.5) / shape.Zoom;
+            shape.CentreY = 0.5 + (placed.Y / _shownSize.Height - 0.5) / shape.Zoom;
+        }
+        _dragFrom = (e.Location, shape);
+    }
+
+    private async Task DragCircle(Point mouse)
+    {
+        var (from, start) = _dragFrom.Value;
+        // A click is not a drag.
+        if (Math.Abs(mouse.X - from.X) + Math.Abs(mouse.Y - from.Y) < 4)
+            return;
+        var shape = start.Copy();
+        shape.CentreX += (mouse.X - from.X) / (shape.Zoom * _shownSize.Width);
+        shape.CentreY += (mouse.Y - from.Y) / (shape.Zoom * _shownSize.Height);
+        await ChangeCircle(shape);
+    }
+
+    private async Task ZoomCircle(int delta)
+    {
+        if (_analysis == null || Gallery || SelectedStyle is not PolarRenderer round || round.Shape.Framing == CircleFraming.Whole)
+            return;
+        var shape = round.Shape.Copy();
+        shape.Zoom = Math.Min(CircleShape.MostZoom, Math.Max(CircleShape.LeastZoom, shape.Zoom * Math.Pow(1.1, delta / 120.0)));
+        await ChangeCircle(shape);
+    }
 
     private void EnsureColour()
     {
@@ -442,7 +537,7 @@ public class ExploreForm : Form
         var look = new GalleryLook { Width = size.Width, Height = size.Height, Dark = dark, Colour = colour, KeepShape = keepShape };
         var film = new PosterFilm { Title = title, Analysis = analysis, Range = range };
         var bitmap = style is DiscRenderer
-            ? GalleryComposer.Single(film, title, year, under, look)
+            ? GalleryComposer.Single(film, title, year, under, look, (DiscRenderer)style)
             : GalleryComposer.Strips(new[] { new SheetRow { Load = () => film } }, style, barWidth,
                 new GalleryText { Title = title, Year = year, Side = under }, look);
         layers?.AddRange(look.Layers);

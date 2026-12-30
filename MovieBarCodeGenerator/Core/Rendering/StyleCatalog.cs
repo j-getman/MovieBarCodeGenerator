@@ -33,6 +33,30 @@ public static class StyleCatalog
         new ShotsRenderer(),
         new SlitScanRenderer(),
         new DiscRenderer(),
+        new DiscRenderer(new CircleShape { Start = 270, Arc = 180 }, "half-disc", "Half disc"),
+        new PolarRenderer(spiral: false, new CircleShape { Start = 270, Arc = 180, Hole = 0.24 }, "half-rings", "Half rings"),
+        new PolarRenderer(spiral: false, new CircleShape { Framing = CircleFraming.CloseUp }, "rings-close", "Rings close up"),
+        new PolarRenderer(spiral: false, new CircleShape { Framing = CircleFraming.Sweep }, "sweep", "Sweep"),
+    };
+
+    /// <summary>One line on what a shape looks like and which way time runs in it.</summary>
+    public static string Hint(IAnalysisRenderer style) => style.Name switch
+    {
+        "columns" => "Time runs left to right, one bar per moment",
+        "smooth" => "Time runs left to right, soft colors",
+        "palette" => "The film's main colors, by how much time they have",
+        "ridgeline" => "Time runs top to bottom, as ridges of brightness",
+        "strata" => "Time runs left to right, colors stacked by share",
+        "shots" => "Time runs left to right, one block per shot",
+        "slitscan" => "Time runs left to right, the middle of each frame",
+        "rings" => "Time runs from the center out",
+        "spiral" => "Time winds from the center out",
+        "disc" => "Time runs around, like a clock",
+        "half-disc" => "Time runs left to right, over the top",
+        "half-rings" => "A rainbow: time runs from the inside out",
+        "rings-close" => "Fills the frame, time starts in the corner",
+        "sweep" => "Gentle curves: time runs upwards",
+        _ => "",
     };
 
     /// <param name="names">Comma separated style names, or "all".</param>

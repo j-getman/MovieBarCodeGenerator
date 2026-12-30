@@ -236,7 +236,7 @@ public static class PosterComposer
         return result;
     }
 
-    private static bool IsRound(IAnalysisRenderer style) => style is PolarRenderer || style is DiscRenderer;
+    private static bool IsRound(IAnalysisRenderer style) => style is ICircular { Shape: { Framing: CircleFraming.Whole } };
 
     private static void CheckRoom(int width, int height)
     {

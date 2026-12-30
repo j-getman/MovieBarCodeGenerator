@@ -83,7 +83,7 @@ public class PictureSource
         };
         var film = new PosterFilm { Title = Poster.Title, Analysis = Analysis, Range = Range };
         using var bitmap = Shape is DiscRenderer
-            ? GalleryComposer.Single(film, Poster.Title, Poster.Year, Poster.Under, look)
+            ? GalleryComposer.Single(film, Poster.Title, Poster.Year, Poster.Under, look, (DiscRenderer)Shape)
             : GalleryComposer.Strips(new[] { new SheetRow { Load = () => film } }, Shape, BarWidth,
                 new GalleryText { Title = Poster.Title, Year = Poster.Year, Side = Poster.Under }, look);
         return From(bitmap, Colour, look.Layers);

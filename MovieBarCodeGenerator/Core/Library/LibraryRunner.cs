@@ -476,7 +476,7 @@ public class LibraryRunner
             {
                 foreach (var season in seasons)
                 {
-                    var picture = Sheet(group, season.ToList(), new[] { season.ToList() }, new DiscRenderer(), options, PictureKind.Season, cancellationToken);
+                    var picture = Sheet(group, season.ToList(), new[] { season.ToList() }, options.Styles.OfType<DiscRenderer>().FirstOrDefault() ?? new DiscRenderer(), options, PictureKind.Season, cancellationToken);
                     picture.Path = Path.Combine(folder, SeasonName(season.Key)) + "_discs.png";
                     picture.Season = season.Key;
                     picture.Output = LibraryOutputs.Discs;
@@ -488,7 +488,7 @@ public class LibraryRunner
     }
 
     private static string Describe(IAnalysisRenderer style, LibraryOptions options) =>
-        $"{style.Name}|{options.Width}|{options.Height}|{options.BarWidth}|{options.Dpi}|{options.ProportionalWidth}|"
+        $"{style.Name}{(style is ICircular round && !StyleCatalog.All.Contains(style) ? "|" + round.Shape.Describe() : "")}|{options.Width}|{options.Height}|{options.BarWidth}|{options.Dpi}|{options.ProportionalWidth}|"
         + Settings(options).Describe()
         + (options.KeepShape ? "|keepshape" : "")
         + (options.Gallery ? $"|gallery|{options.Dark}|{options.Labels}" : "")
@@ -671,12 +671,12 @@ public class LibraryRunner
             Output = LibraryOutputs.Singles,
             Season = item.Season,
             Items = new[] { result },
-            Signature = Describe(new DiscRenderer(), options) + $"|{title}|{year}|{under}",
+            Signature = Describe(options.Styles.OfType<DiscRenderer>().FirstOrDefault() ?? new DiscRenderer(), options) + $"|{title}|{year}|{under}",
         };
         picture.Draw = load =>
         {
             var look = LookOf(options);
-            var bitmap = GalleryComposer.Single(load(result), title, year, under, look);
+            var bitmap = GalleryComposer.Single(load(result), title, year, under, look, options.Styles.OfType<DiscRenderer>().FirstOrDefault());
             picture.Layers.AddRange(look.Layers);
             return bitmap;
         };
@@ -705,7 +705,7 @@ public class LibraryRunner
                     style is DiscRenderer ? (x.Item.Episodes.Count > 0 ? x.Item.Episodes[0] : i + 1).ToString("00") : x.Item.DisplayName)).ToList();
                 var look = LookOf(options);
                 var bitmap = style is DiscRenderer
-                    ? GalleryComposer.Discs(rows, text, look, cancellationToken)
+                    ? GalleryComposer.Discs(rows, text, look, cancellationToken, (DiscRenderer)style)
                     : GalleryComposer.Strips(rows, style, options.BarWidth, text, look, cancellationToken);
                 picture.Layers.AddRange(look.Layers);
                 return bitmap;

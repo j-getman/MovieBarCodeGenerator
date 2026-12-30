@@ -110,7 +110,7 @@ public class LibraryForm : Form
         MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterParent;
 
-        _style.Items.AddRange(StyleCatalog.All.Select(x => (object)x.DisplayName).ToArray());
+        ShapeList.Fill(_style);
         _style.SelectedIndex = 0;
 
         _layout.Items.AddRange(new object[] { "Plain", "Gallery poster", "Print", "Wallpaper" });
