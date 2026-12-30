@@ -21,6 +21,7 @@ using MovieBarCodeGenerator.Core;
 using MovieBarCodeGenerator.Core.Analysis;
 using MovieBarCodeGenerator.Core.Colour;
 using MovieBarCodeGenerator.Core.Library;
+using System.Globalization;
 using MovieBarCodeGenerator.Core.Rendering;
 using PhotoSauce.MagicScaler;
 using System.Collections.Generic;
@@ -186,6 +187,27 @@ This parameter can be set multiple times.",
             + "Implies --style=columns if no style is given.",
             x => arguments.RawColour = x);
 
+        options.Add("color-preset=|colour-preset=",
+            "A color by name, for any shape: Canvas, Canvas-Vivid or a preset saved in the window. --color settings are applied over it.",
+            x => arguments.ColourPreset = x);
+
+        options.Add("canvas-print",
+            "A strip for the wall: smooth shape, black bars removed, logos and end credits left out (they are listed), "
+            + "the Canvas color, no words, 40x16in. --style, --color-preset and --size override each of these.",
+            x => arguments.CanvasPrint = x != null);
+
+        options.Add("keep-credits",
+            "With --canvas-print: do not leave out logos and end credits.",
+            x => arguments.KeepCredits = x != null);
+
+        options.Add("wrap=",
+            "A mirrored margin round the picture for stretched canvas, in inches. Needs a print size or --dpi.",
+            x => arguments.RawWrap = x);
+
+        options.Add("bar-detail=",
+            "Smooth shape: 100 for bars of --barwidth (default), 0 for one bar per shot, in between for fewer, wider bars.",
+            x => arguments.RawDetail = x);
+
         options.Add("source-matrix=",
             "For wrongly tagged files: bt601, bt709 or bt2020. Needs a new scan.",
             x => arguments.Source.Matrix = x);
@@ -217,7 +239,7 @@ This parameter can be set multiple times.",
             x => arguments.PlanOnly = x != null);
 
         options.Add("make=",
-            "With --library: which images, comma separated: strips, seasons, shows, series, singles and discs (gallery only), all (default).",
+            "With --library: which images, comma separated: strips, seasons, shows, series, singles and discs (gallery only), canvas (a wall print each; not part of all), all (default).",
             x => arguments.RawMake = x);
 
         options.Add("widths=",
@@ -259,6 +281,15 @@ This parameter can be set multiple times.",
             return;
         }
 
+        try
+        {
+            ApplyCanvas(arguments);
+        }
+        catch (ParameterValidationException ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}\n");
+            return;
+        }
         try
         {
             arguments.Styles = StyleCatalog.Parse(arguments.RawStyles ?? "");
@@ -416,6 +447,28 @@ This parameter can be set multiple times.",
         }
     }
 
+    /// <summary>Fill in what --canvas-print stands for, and read the margin and bar detail.</summary>
+    private static void ApplyCanvas(RawArguments arguments)
+    {
+        double Number(string value, double most, string error) =>
+            double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number >= 0 && number <= most
+                ? number : throw new ParameterValidationException(error);
+
+        if (arguments.RawWrap != null)
+            arguments.Wrap = Number(arguments.RawWrap, WrapMargin.MostInches, $"--wrap is from 0 to {WrapMargin.MostInches} inches.");
+        if (arguments.RawDetail != null)
+        {
+            arguments.Detail = Number(arguments.RawDetail, 100, "--bar-detail is from 0 to 100.") / 100;
+            arguments.RawStyles ??= CanvasPrint.Shape;
+        }
+        if (!arguments.CanvasPrint || arguments.Library != null)
+            return;
+        arguments.RawStyles ??= CanvasPrint.Shape;
+        arguments.RemoveBlackBars = true;
+        arguments.ColourPreset ??= CanvasPrint.Color;
+        arguments.RawSize ??= CanvasPrint.Size;
+    }
+
     private static void ApplyColour(RawArguments arguments)
     {
         if (arguments.RawPeak != null)
@@ -432,8 +485,19 @@ This parameter can be set multiple times.",
         checkedSource.UseSource(arguments.Source);
         arguments.Source = checkedSource;
 
-        if (arguments.RawColour != null)
-            arguments.Colour = new ColourPresets().Resolve(arguments.RawColour).OrNull();
+        if (arguments.RawColour != null || arguments.ColourPreset != null)
+        {
+            var presets = new ColourPresets();
+            var text = arguments.RawColour;
+            if (arguments.ColourPreset != null)
+            {
+                var preset = presets.Get(arguments.ColourPreset.Trim())
+                    ?? throw new ParameterValidationException($"No color preset '{arguments.ColourPreset}'. There are: {string.Join(", ", presets.Names)}.");
+                // Later settings win.
+                text = preset + (text == null ? "" : "," + (presets.Get(text.Trim())?.ToString() ?? text));
+            }
+            arguments.Colour = presets.Resolve(text).OrNull();
+        }
 
         // Colour and source choices only exist for what is drawn from a scan.
         var sourceChanged = arguments.Source.Describe() != new AnalysisSettings().Describe();
@@ -518,8 +582,13 @@ This parameter can be set multiple times.",
 
     /// <summary>A poster or picture drawn from a scan, with its colour settings.</summary>
     private static void Save(
-        Bitmap bitmap, string path, RawArguments arguments, IEnumerable<(Rectangle Area, PixelImage Picture)> layers = null)
+        Bitmap bitmap, string path, RawArguments arguments, IEnumerable<(Rectangle Area, PixelImage Picture)> layers = null, int wrap = 0)
     {
+        if (wrap > 0)
+        {
+            ImageWriter.Save(bitmap, path, arguments.Colour, arguments.Dpi, layers, wrap);
+            return;
+        }
         var extension = Path.GetExtension(path).ToLowerInvariant();
         if (arguments.Colour == null && extension != ".tif" && extension != ".tiff")
             Save(bitmap, path, arguments.Dpi);
@@ -788,6 +857,8 @@ This parameter can be set multiple times.",
             KeepShape = arguments.KeepShape,
             Colour = arguments.Colour,
             Source = arguments.Source,
+            CanvasTrim = !arguments.KeepCredits,
+            CanvasWrap = arguments.Wrap,
             Gallery = arguments.Gallery,
             Dark = arguments.Dark,
             Labels = arguments.Labels,
@@ -813,13 +884,15 @@ This parameter can be set multiple times.",
             default: throw new ParameterValidationException("--widths is 'equal' or 'runtime'.");
         }
 
+        if (arguments.CanvasPrint && arguments.RawMake == null)
+            options.Outputs = LibraryOutputs.Canvas;
         if (arguments.RawMake != null)
         {
             options.Outputs = LibraryOutputs.None;
             foreach (var part in arguments.RawMake.Split(','))
             {
                 if (!Enum.TryParse<LibraryOutputs>(part.Trim(), ignoreCase: true, out var output) || part.Trim().Any(char.IsDigit))
-                    throw new ParameterValidationException("--make takes strips, seasons, shows, series, singles, discs or all.");
+                    throw new ParameterValidationException("--make takes strips, seasons, shows, series, singles, discs, canvas or all.");
                 options.Outputs |= output;
             }
         }
@@ -892,7 +965,7 @@ This parameter can be set multiple times.",
             : arguments.Compare
             ? PosterComposer.Compare(films[0], films[1], style, width, height, barWidth, arguments.Colour)
             : PosterComposer.Poster(films, style, width, height, barWidth, arguments.Heading, arguments.Colour);
-        Save(bitmap, outputPath, arguments, look?.Layers);
+        Save(bitmap, outputPath, arguments, look?.Layers, WrapMargin.Pixels(arguments.Wrap, arguments.Dpi));
         Console.WriteLine($"File '{outputPath}' saved successfully!");
     }
 
@@ -948,7 +1021,18 @@ This parameter can be set multiple times.",
             End = parameters.Range?.End,
             Colour = arguments.Colour,
             KeepShape = arguments.KeepShape,
+            Detail = arguments.Detail,
         };
+
+        if (arguments.CanvasPrint && !arguments.KeepCredits)
+        {
+            var range = new FilmRange(renderSettings.Start, renderSettings.End ?? analysis.Duration);
+            analysis = CanvasTrim.Apply(analysis, ref range, out var cuts);
+            renderSettings.Start = range.Start;
+            renderSettings.End = range.End;
+            Console.WriteLine($"Left out (--keep-credits keeps it): {CanvasTrim.Describe(cuts)}");
+        }
+        var wrap = WrapMargin.Pixels(arguments.Wrap, arguments.Dpi);
 
         foreach (var (style, path) in outputs)
         {
@@ -956,7 +1040,7 @@ This parameter can be set multiple times.",
             {
                 var picture = style.Render(analysis, renderSettings);
                 using var bitmap = picture.ToBitmap();
-                Save(bitmap, path, arguments, new[] { (new Rectangle(0, 0, picture.Width, picture.Height), picture) });
+                Save(bitmap, path, arguments, new[] { (new Rectangle(0, 0, picture.Width, picture.Height), picture) }, wrap);
                 Console.WriteLine($"File '{path}' saved successfully!");
             }
             catch (Exception ex)
@@ -1003,6 +1087,13 @@ class RawArguments
     public string RawBarWidth { get; set; } = DefaultBarWidth;
 
     public string RawColour { get; set; }
+    public string ColourPreset { get; set; }
+    public bool CanvasPrint { get; set; }
+    public bool KeepCredits { get; set; }
+    public string RawWrap { get; set; }
+    public double Wrap { get; set; }
+    public string RawDetail { get; set; }
+    public double Detail { get; set; } = 1;
     public ColourSettings Colour { get; set; }
     public AnalysisSettings Source { get; set; } = new();
     public string RawPeak { get; set; }

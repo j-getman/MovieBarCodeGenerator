@@ -36,6 +36,7 @@ public class PaletteRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
+        settings = settings.For(analysis);
         var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var timeline = new Timeline(analysis, settings);
         var barCount = Math.Max(1, Math.Min(MaxBars, (int)Math.Round((double)settings.Width / settings.BarWidth)));

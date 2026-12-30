@@ -55,6 +55,11 @@ public class OutputSize
         ("12x18in", "18x12in"),
         ("18x24in", "24x18in"),
         ("24x36in", "36x24in"),
+        // Panoramic canvas, 5:2.
+        ("30x12in", "30x12in"),
+        ("40x16in", "40x16in"),
+        ("50x20in", "50x20in"),
+        ("60x24in", "60x24in"),
         // Portrait sheets for gallery posters.
         ("4x5", "2400x3000"),
         ("2x3", "2400x3600"),
@@ -65,8 +70,8 @@ public class OutputSize
     };
 
     public const int MinCustomSide = 16;
-    /// <summary>About 480 MB of picture in memory.</summary>
-    public const long MaxCustomPixels = 120_000_000;
+    /// <summary>60 x 24 inches at 300 dpi is 130 million; a 16 bit file of the most needs about 2 GB of memory.</summary>
+    public const long MaxCustomPixels = 200_000_000;
 
     /// <summary>A width and height typed by the user.</summary>
     public static OutputSize Custom(string width, string height)

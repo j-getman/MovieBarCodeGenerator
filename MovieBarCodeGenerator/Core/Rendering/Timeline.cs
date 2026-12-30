@@ -110,6 +110,18 @@ public class Timeline
         return colour;
     }
 
+    /// <summary>The samples from first (included) to last (excluded) as one linear colour, with the adjustments.</summary>
+    public double[] SpanColour(int first, int last)
+    {
+        var colour = SliceColours.One(_analysis, first, last, _colour?.From ?? ColourFrom.Average, _colour?.Mix ?? MixSpace.Linear);
+        if (_colour != null && _colour.Adjusts)
+            Grade.Apply(_colour, ref colour[0], ref colour[1], ref colour[2]);
+        return colour;
+    }
+
+    /// <summary>The samples inside the drawn part: from first (included) to last (excluded), never empty.</summary>
+    public void Drawn(out int first, out int last) => GetSlice(0, 1, out first, out last);
+
     private void Adjust(float[] column)
     {
         float lastRed = float.NaN, lastGreen = 0, lastBlue = 0;

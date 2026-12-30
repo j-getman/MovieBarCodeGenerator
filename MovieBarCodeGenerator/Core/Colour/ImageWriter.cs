@@ -90,14 +90,22 @@ public static class ImageWriter
     /// <param name="layers">Full precision pictures that were drawn on the bitmap, for 16 bit files.</param>
     public static void Save(
         Bitmap bitmap, string path, ColourSettings colour, int? dpi,
-        IEnumerable<(Rectangle Area, PixelImage Picture)> layers = null)
+        IEnumerable<(Rectangle Area, PixelImage Picture)> layers = null, int wrap = 0)
     {
-        if (dpi != null)
-            bitmap.SetResolution(dpi.Value, dpi.Value);
-
         var extension = Path.GetExtension(path).ToLowerInvariant();
         var tiff = extension == ".tif" || extension == ".tiff";
         var png = extension == ".png" || extension == "";
+        // Plain 8 bit files get the margin on the bitmap, deep ones after their full precision is back.
+        if (wrap > 0 && !tiff && (colour == null || !png))
+        {
+            using var wrapped = WrapMargin.Mirror(bitmap, wrap);
+            Save(wrapped, path, colour, dpi);
+            return;
+        }
+
+        if (dpi != null)
+            bitmap.SetResolution(dpi.Value, dpi.Value);
+
         if (colour == null && !tiff)
         {
             var format = extension == ".jpg" || extension == ".jpeg" ? ImageFormat.Jpeg
@@ -121,6 +129,8 @@ public static class ImageWriter
             foreach (var (area, picture) in layers)
                 image.Overlay(picture, area);
         }
+        if (wrap > 0)
+            image = WrapMargin.Mirror(image, wrap);
         var profile = IccProfile.For(colour?.Space ?? OutputSpace.Srgb);
         using var file = File.Create(path);
         if (tiff)

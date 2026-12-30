@@ -52,4 +52,18 @@ public class RenderSettings
     public bool KeepShape { get; set; }
     /// <summary>Null to change nothing; see <see cref="ColourSettings.OrNull"/>.</summary>
     public ColourSettings Colour { get; set; }
+    /// <summary>
+    /// Smooth only: 1 for bars of <see cref="BarWidth"/> as usual, 0 for one bar per shot, in between for fewer, wider bars.
+    /// </summary>
+    public double Detail { get; set; } = 1;
+
+    /// <summary>These settings with a colour look that adapts fitted to the film.</summary>
+    public RenderSettings For(MovieAnalysis analysis)
+    {
+        if (Colour == null || !Colour.Adapt)
+            return this;
+        var result = (RenderSettings)MemberwiseClone();
+        result.Colour = CanvasLook.Fit(Colour, analysis, Start, End);
+        return result;
+    }
 }

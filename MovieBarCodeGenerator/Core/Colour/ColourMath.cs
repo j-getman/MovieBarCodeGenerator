@@ -136,15 +136,43 @@ public static class Grade
         l = (l - black) / (white - black);
         l = 0.5 + (l - 0.5) * (1 + settings.Contrast / 100 * 0.6);
         l = Math.Min(1, Math.Max(0, l));
+        l = Curve(settings, l);
 
         var chroma = Math.Sqrt(a * a + bb * bb);
         var factor = 1 + settings.Saturation / 100;
         // Muted colours gain the most, vivid ones hardly any.
         factor *= 1 + settings.Vibrance / 100 * (1 - Math.Min(1, chroma / 0.25));
+        if (factor > 1 && settings.Skin > 0)
+            factor = 1 + (factor - 1) * (1 - Math.Min(1, settings.Skin / 100) * SkinShare(a, bb));
         a *= factor;
         bb *= factor;
 
         Fit(RgbSpace.Of(settings.Space), l, a, bb, out red, out green, out blue);
+    }
+
+    /// <summary>Punch, then lift, on an OKLab lightness of 0 to 1. Both keep 0 and 1 and never turn back.</summary>
+    public static double Curve(ColourSettings settings, double l)
+    {
+        if (settings.Punch != 0)
+        {
+            var pivot = settings.Pivot / 100;
+            var power = settings.Punch > 0 ? 1 + settings.Punch / 100 : 1 / (1 - settings.Punch / 100);
+            l = l < pivot ? pivot * Math.Pow(l / pivot, power) : 1 - (1 - pivot) * Math.Pow((1 - l) / (1 - pivot), power);
+        }
+        // At most 0.2, below the 0.25 at which the curve would turn back.
+        return l + settings.Lift / 100 * 0.2 * 4 * l * (1 - l);
+    }
+
+    /// <summary>How much an OKLab colour looks like skin, 0 to 1: orange hues of middling chroma.</summary>
+    private static double SkinShare(double a, double b)
+    {
+        var chroma = Math.Sqrt(a * a + b * b);
+        if (chroma < 0.02 || chroma > 0.22)
+            return 0;
+        var hue = Math.Atan2(b, a) * 180 / Math.PI;
+        var near = (hue - 52) / 28;
+        var edge = Math.Min(1, Math.Min((chroma - 0.02) / 0.02, (0.22 - chroma) / 0.05));
+        return Math.Exp(-near * near * near * near) * edge;
     }
 
     /// <summary>An OKLab colour as linear sRGB, with as much of its chroma as the output space holds.</summary>

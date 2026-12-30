@@ -32,6 +32,7 @@ public class ShotsRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
+        settings = settings.For(analysis);
         var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var timeline = new Timeline(analysis, settings);
         var bounds = new List<double> { timeline.Start };

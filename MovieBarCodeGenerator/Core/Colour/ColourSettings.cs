@@ -44,6 +44,16 @@ public class ColourSettings
     public double Vibrance { get; set; }
     public double Temperature { get; set; }
     public double Tint { get; set; }
+    /// <summary>Raises the middle tones; black and white stay where they are.</summary>
+    public double Lift { get; set; }
+    /// <summary>Contrast as a curve through black and white, so that nothing clips.</summary>
+    public double Punch { get; set; }
+    /// <summary>0 to 100: how far skin tones are spared from stronger saturation and vibrance.</summary>
+    public double Skin { get; set; }
+    /// <summary>The lightness, 0 to 100, that <see cref="Punch"/> turns around.</summary>
+    public double Pivot { get; set; } = 50;
+    /// <summary>Fit lift, punch and saturation to each film; see <see cref="CanvasLook"/>.</summary>
+    public bool Adapt { get; set; }
 
     public ColourFrom From { get; set; }
     public MixSpace Mix { get; set; }
@@ -52,7 +62,7 @@ public class ColourSettings
     public int Depth { get; set; } = 8;
 
     public bool Adjusts => Exposure != 0 || Contrast != 0 || BlackPoint != 0 || WhitePoint != 0
-        || Saturation != 0 || Vibrance != 0 || Temperature != 0 || Tint != 0;
+        || Saturation != 0 || Vibrance != 0 || Temperature != 0 || Tint != 0 || Lift != 0 || Punch != 0;
 
     public bool IsNeutral => !Adjusts && From == ColourFrom.Average && Mix == MixSpace.Linear && Space == OutputSpace.Srgb && Depth == 8;
 
@@ -68,6 +78,7 @@ public class ColourSettings
     {
         ("exposure", 5), ("contrast", 100), ("black", 100), ("white", 100),
         ("saturation", 100), ("vibrance", 100), ("temperature", 100), ("tint", 100),
+        ("lift", 100), ("punch", 100), ("skin", 100),
     };
 
     public double Get(string key) => key switch
@@ -80,6 +91,9 @@ public class ColourSettings
         "vibrance" => Vibrance,
         "temperature" => Temperature,
         "tint" => Tint,
+        "lift" => Lift,
+        "punch" => Punch,
+        "skin" => Skin,
         _ => throw new ArgumentException(key),
     };
 
@@ -111,11 +125,18 @@ public class ColourSettings
             case "depth":
                 Depth = Choice(("8", 8), ("16", 16));
                 return;
+            case "adapt":
+                Adapt = Choice(("on", true), ("off", false));
+                return;
+            case "pivot":
+                Pivot = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var pivot) && pivot >= 5 && pivot <= 95
+                    ? pivot : throw Bad("a number from 5 to 95");
+                return;
         }
 
         var slider = Sliders.FirstOrDefault(x => x.Key == key.ToLowerInvariant());
         if (slider.Key == null)
-            throw new ParameterValidationException($"Unknown color setting '{key}'. Known: {string.Join(", ", Sliders.Select(x => x.Key))}, from, mix, space, depth.");
+            throw new ParameterValidationException($"Unknown color setting '{key}'. Known: {string.Join(", ", Sliders.Select(x => x.Key))}, from, mix, space, depth, pivot, adapt.");
         if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !(Math.Abs(number) <= slider.Limit))
             throw Bad($"a number from {-slider.Limit} to {slider.Limit}");
         switch (slider.Key)
@@ -128,6 +149,9 @@ public class ColourSettings
             case "vibrance": Vibrance = number; break;
             case "temperature": Temperature = number; break;
             case "tint": Tint = number; break;
+            case "lift": Lift = number; break;
+            case "punch": Punch = number; break;
+            case "skin": Skin = number; break;
         }
     }
 
@@ -161,6 +185,10 @@ public class ColourSettings
             parts.Add("space=" + (Space == OutputSpace.DisplayP3 ? "p3" : "adobergb"));
         if (Depth != 8)
             parts.Add("depth=" + Depth);
+        if (Pivot != 50)
+            parts.Add("pivot=" + Pivot.ToString("0.###", CultureInfo.InvariantCulture));
+        if (Adapt)
+            parts.Add("adapt=on");
         return string.Join(",", parts);
     }
 }
@@ -171,6 +199,19 @@ public class ColourPresets
     private readonly SortedDictionary<string, string> _presets = new(StringComparer.OrdinalIgnoreCase);
 
     public string Path { get; }
+
+    /// <summary>Looks that are always there, for wall prints: brighter and more vivid, adapted to each film.</summary>
+    public static readonly (string Name, string Settings)[] BuiltIn =
+    {
+        ("Canvas", "lift=11,punch=6,saturation=5,skin=50,adapt=on"),
+        ("Canvas Vivid", "lift=30,punch=14,saturation=18,vibrance=20,skin=75,adapt=on"),
+    };
+
+    private static string BuiltInSettings(string name)
+    {
+        var wanted = (name ?? "").Trim().Replace('-', ' ');
+        return BuiltIn.FirstOrDefault(x => string.Equals(x.Name, wanted, StringComparison.OrdinalIgnoreCase)).Settings;
+    }
 
     public static string DefaultPath => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MovieBarCodeGenerator", "color-presets.txt");
@@ -188,9 +229,10 @@ public class ColourPresets
         }
     }
 
-    public IEnumerable<string> Names => _presets.Keys;
+    public IEnumerable<string> Names => BuiltIn.Select(x => x.Name).Concat(_presets.Keys.Where(x => BuiltInSettings(x) == null));
 
-    public ColourSettings Get(string name) => _presets.TryGetValue(name ?? "", out var text) ? ColourSettings.Parse(text) : null;
+    public ColourSettings Get(string name) => BuiltInSettings(name) is { } builtIn ? ColourSettings.Parse(builtIn)
+        : _presets.TryGetValue(name ?? "", out var text) ? ColourSettings.Parse(text) : null;
 
     /// <summary>A preset name, or settings written out.</summary>
     public ColourSettings Resolve(string text) => Get(text?.Trim()) ?? ColourSettings.Parse(text);
@@ -200,6 +242,8 @@ public class ColourPresets
         name = (name ?? "").Trim();
         if (name.Length == 0 || name.Length > 60 || name.StartsWith("#") || name.IndexOfAny(new[] { ':', '=', ',', '\r', '\n' }) >= 0)
             throw new ParameterValidationException("Give the preset a short name without ':', '=' or ','.");
+        if (BuiltInSettings(name) != null)
+            throw new ParameterValidationException($"'{name}' is built in. Save it under another name.");
         _presets[name] = settings.ToString();
         Write();
     }

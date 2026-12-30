@@ -59,6 +59,13 @@ public class ExploreForm : Form
     private ColourForm _colour;
     private readonly Button _compare = new() { Text = "Compare with...", AutoSize = true, Enabled = false };
     private bool _rendering, _renderAgain;
+    private readonly Button _canvas = new() { Text = "Canvas print", AutoSize = true };
+    private readonly CheckBox _canvasTrim = new() { Text = "Trim logos and end credits", AutoSize = true };
+    private readonly NumericUpDown _detail = new() { Minimum = 0, Maximum = 100, Value = 100, Increment = 10, Width = 50 };
+    private readonly NumericUpDown _wrap = new() { Minimum = 0, Maximum = (decimal)WrapMargin.MostInches, DecimalPlaces = 1, Increment = 0.5m, Width = 45 };
+    private bool _scannedCropped;
+    private string _trimNote = "";
+    private MovieAnalysis _shownAnalysis;
     private readonly Button _save = new() { Text = "Save...", AutoSize = true, Enabled = false };
     private readonly PictureBox _preview = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(32, 32, 32) };
     private readonly PictureBox _frame = new() { Dock = DockStyle.Left, Width = 192, SizeMode = PictureBoxSizeMode.Zoom };
@@ -106,6 +113,8 @@ public class ExploreForm : Form
         });
         toolbar.SetFlowBreak(_compare, true);
         toolbar.Controls.AddRange(new Control[] { _gallery, _dark, Caption("Title:"), _title, Caption("Year:"), _year, Caption("Line under:"), _under });
+        toolbar.SetFlowBreak(_under, true);
+        toolbar.Controls.AddRange(new Control[] { _canvas, _canvasTrim, Caption("Bar detail (Smooth):"), _detail, Caption("Wrap margin (in):"), _wrap });
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(4) };
         bottom.Controls.Add(_status);
@@ -135,6 +144,9 @@ public class ExploreForm : Form
         _trimEnd.TextChanged += async (s, e) => await Restyle();
         _skipCredits.CheckedChanged += async (s, e) => await Restyle();
         _keepShape.CheckedChanged += async (s, e) => await Restyle();
+        _canvas.Click += async (s, e) => await CanvasButton();
+        _canvasTrim.CheckedChanged += async (s, e) => await Restyle();
+        _detail.ValueChanged += async (s, e) => await Restyle();
         _preview.SizeChanged += (s, e) => { _resizeTimer.Stop(); _resizeTimer.Start(); };
         _resizeTimer.Tick += async (s, e) => { _resizeTimer.Stop(); await Restyle(); };
         _preview.MouseMove += (s, e) => ShowMoment(e.Location);
@@ -155,6 +167,27 @@ public class ExploreForm : Form
         if (!_colour.Visible)
             _colour.Show(this);
         _colour.Activate();
+    }
+
+    /// <summary>Set everything for a strip for the wall; see <see cref="CanvasPrint"/>.</summary>
+    private async Task CanvasButton()
+    {
+        if (_scanCancellation != null)
+            return;
+        var rescan = _analysis != null && !_scannedCropped;
+        _crop.Checked = true;
+        _style.SelectedIndex = StyleCatalog.All.ToList().FindIndex(x => x.Name == CanvasPrint.Shape);
+        _gallery.Checked = false;
+        _size.Choice = CanvasPrint.Size;
+        _barWidth.Value = 1;
+        _keepShape.Checked = false;
+        _canvasTrim.Checked = true;
+        ShowColour();
+        _colour.Show(new ColourPresets().Get(CanvasPrint.Color));
+        if (rescan || _analysis == null && _input.Text.Trim().Length > 0)
+            await ScanOrCancel();
+        else
+            await Restyle();
     }
 
     private void BrowseInput()
@@ -215,6 +248,7 @@ public class ExploreForm : Form
                 return;
             _analysis = analysis;
             _analysedPath = path;
+            _scannedCropped = settings.RemoveBlackBars;
             _colour?.Scanned();
             _save.Enabled = _compare.Enabled = true;
             var (title, year) = PosterText.TitleAndYear(Path.GetFileNameWithoutExtension(path), null);
@@ -282,11 +316,12 @@ public class ExploreForm : Form
     private static Bitmap Draw(
         MovieAnalysis analysis, IAnalysisRenderer style, Size size, int barWidth, FilmRange range,
         (string Title, string Year, string Under, bool Dark)? poster, ColourSettings colour, bool keepShape,
-        List<(Rectangle Area, PixelImage Picture)> layers = null)
+        List<(Rectangle Area, PixelImage Picture)> layers = null, double detail = 1)
     {
         if (poster == null)
         {
             var settings = Settings(size, barWidth, range);
+            settings.Detail = detail;
             settings.Colour = colour;
             settings.KeepShape = keepShape;
             var picture = style.Render(analysis, settings);
@@ -329,8 +364,18 @@ public class ExploreForm : Form
             // Bars keep the proportion they will have in the saved picture.
             var barWidth = Math.Max(1, (int)Math.Round((double)_barWidth.Value * size.Width / target.Width));
             var range = CurrentRange(analysis, _skipCredits.Checked, _trimStart.Text, _trimEnd.Text);
+            var (trim, detail) = (_canvasTrim.Checked, (double)_detail.Value / 100);
             _rendering = true;
-            var bitmap = await Task.Run(() => Draw(analysis, style, size, barWidth, range, poster, colour, keepShape));
+            var note = "";
+            var bitmap = await Task.Run(() =>
+            {
+                if (trim)
+                {
+                    analysis = CanvasTrim.Apply(analysis, ref range, out var cuts);
+                    note = $"Left out: {CanvasTrim.Describe(cuts)}. Untick 'Trim logos and end credits' to keep it.";
+                }
+                return Draw(analysis, style, size, barWidth, range, poster, colour, keepShape, null, detail);
+            });
             if (IsDisposed || version != _renderVersion && !_renderAgain)
             {
                 bitmap.Dispose();
@@ -344,6 +389,13 @@ public class ExploreForm : Form
             _shownStyle = poster == null ? style : null;
             _shownSize = size;
             _shownRange = range;
+            _shownAnalysis = analysis;
+            if (note != _trimNote)
+            {
+                _trimNote = note;
+                if (note.Length > 0)
+                    _status.Text = note;
+            }
         }
         catch (Exception ex) when (ex is ArgumentException || ex is ParameterValidationException)
         {
@@ -385,13 +437,14 @@ public class ExploreForm : Form
         var time = _shownRange.Start + fraction.Value * _shownRange.Length;
         _status.Text = FormatTime(time);
         var index = 0;
-        while (index + 1 < _analysis.Samples.Count && _analysis.Samples[index + 1].Time <= time)
+        var shown = _shownAnalysis;
+        while (index + 1 < shown.Samples.Count && shown.Samples[index + 1].Time <= time)
             index++;
         if (index == _shownSample && _frame.Image != null)
             return;
 
         _shownSample = index;
-        var sample = _analysis.Samples[index];
+        var sample = shown.Samples[index];
         var thumbnail = new PixelImage(_analysis.ThumbnailWidth, _analysis.ThumbnailHeight);
         Array.Copy(sample.Thumbnail, thumbnail.Pixels, thumbnail.Pixels.Length);
         var picture = thumbnail.ToBitmap();
@@ -494,12 +547,17 @@ public class ExploreForm : Form
             var (barWidth, poster) = ((int)_barWidth.Value, Poster());
             var colour = _colour?.Settings.OrNull();
             var keepShape = _keepShape.Checked;
+            var (trim, detail) = (_canvasTrim.Checked, (double)_detail.Value / 100);
+            var dpi = target.Dpi ?? (_wrap.Value > 0 ? OutputSize.DefaultPrintDpi : null);
+            var wrap = WrapMargin.Pixels((double)_wrap.Value, dpi);
             _status.Text = "Saving...";
             await Task.Run(() =>
             {
                 var layers = new List<(Rectangle Area, PixelImage Picture)>();
-                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster, colour, keepShape, layers);
-                ImageWriter.Save(bitmap, path, colour, target.Dpi, layers);
+                if (trim)
+                    analysis = CanvasTrim.Apply(analysis, ref range, out _);
+                using var bitmap = Draw(analysis, style, new Size(target.Width, target.Height), barWidth, range, poster, colour, keepShape, layers, detail);
+                ImageWriter.Save(bitmap, path, colour, dpi, layers, wrap);
             });
             _status.Text = $"Saved '{path}'.";
         }

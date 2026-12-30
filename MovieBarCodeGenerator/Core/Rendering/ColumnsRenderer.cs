@@ -16,6 +16,7 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 using MovieBarCodeGenerator.Core.Analysis;
+using System.Collections.Generic;
 
 namespace MovieBarCodeGenerator.Core.Rendering;
 
@@ -37,9 +38,12 @@ public class ColumnsRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
+        settings = settings.For(analysis);
         var image = new PixelImage(settings.Width, settings.Height, settings.Colour);
         var barCount = Math.Max(1, (int)Math.Round((double)settings.Width / settings.BarWidth));
         var timeline = new Timeline(analysis, settings);
+        if (_smoothed && settings.Detail < 1)
+            return Wide(image, analysis, timeline, barCount, settings.Detail);
         var picks = _smoothed && timeline.PicksColours;
         var columns = picks ? null : timeline.AverageColumns(barCount);
 
@@ -67,6 +71,61 @@ public class ColumnsRenderer : IAnalysisRenderer
             for (int y = 0; y < settings.Height; y++)
             {
                 image.Set(x, y, bar[y]);
+            }
+        }
+        return image;
+    }
+
+    /// <summary>Fewer, wider bars, down to one for every shot with the width of its length.</summary>
+    private static PixelImage Wide(PixelImage image, MovieAnalysis analysis, Timeline timeline, int barCount, double detail)
+    {
+        timeline.Drawn(out var first, out var last);
+        var shots = CutDetector.Detect(analysis)
+            .Where(x => x > timeline.Start + 1e-6 && x < timeline.End - 1e-6)
+            .ToList();
+        var full = Math.Max(1, Math.Min(barCount, last - first));
+        var count = shots.Count + 1;
+        var edges = new List<int> { 0 };
+        var spans = new List<(int First, int Last)>();
+        if (detail <= 0)
+        {
+            var from = first;
+            foreach (var cut in shots.Concat(new[] { timeline.End }))
+            {
+                var to = from;
+                while (to < last && analysis.Samples[to].Time < cut - 1e-6)
+                    to++;
+                var edge = (int)Math.Round((cut - timeline.Start) / (timeline.End - timeline.Start) * image.Width);
+                // A shot narrower than a pixel joins the next one.
+                if (to > from && edge > edges[edges.Count - 1])
+                {
+                    spans.Add((from, to));
+                    edges.Add(edge);
+                    from = to;
+                }
+            }
+            edges[edges.Count - 1] = image.Width;
+        }
+        else
+        {
+            var bars = (int)Math.Round(Math.Pow(Math.Min(count, full), 1 - detail) * Math.Pow(full, detail));
+            bars = Math.Max(1, Math.Min(bars, image.Width));
+            for (int i = 0; i < bars; i++)
+            {
+                timeline.GetSlice(i, bars, out var from, out var to);
+                spans.Add((from, to));
+                edges.Add((int)Math.Round((i + 1) * (double)image.Width / bars));
+            }
+        }
+
+        for (int i = 0; i < spans.Count; i++)
+        {
+            var one = timeline.SpanColour(spans[i].First, spans[i].Last);
+            var colour = image.Encode(one[0], one[1], one[2]);
+            for (int y = 0; y < image.Height; y++)
+            {
+                for (int x = edges[i]; x < edges[i + 1]; x++)
+                    image.Set(x, y, colour);
             }
         }
         return image;

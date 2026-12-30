@@ -53,6 +53,7 @@ public class DiscRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
+        settings = settings.For(analysis);
         int width = settings.Width, height = settings.Height;
         var image = new PixelImage(width, height, settings.Colour);
         var half = Math.Min(width, height) / 2.0 * Fill;

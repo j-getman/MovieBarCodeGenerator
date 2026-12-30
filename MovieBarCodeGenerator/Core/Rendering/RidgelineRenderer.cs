@@ -49,6 +49,7 @@ public class RidgelineRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
+        settings = settings.For(analysis);
         int width = settings.Width, height = settings.Height;
         var rows = RowCount(width, height);
         var points = Math.Max(16, Math.Min(width, MaxPoints));

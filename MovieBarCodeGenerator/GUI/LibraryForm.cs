@@ -61,6 +61,8 @@ public class LibraryForm : Form
     private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 250 };
     private int _previewVersion;
     private readonly CheckBox _strips = Option("Strips", true);
+    private readonly CheckBox _canvas = Option("Canvas prints", false);
+    private readonly CheckBox _canvasTrim = Option("Trim logos and credits", true);
     private readonly CheckBox _seasons = Option("Season sheets", true);
     private readonly CheckBox _shows = Option("Show posters", true);
     private readonly CheckBox _series = Option("Film series posters", true);
@@ -115,7 +117,7 @@ public class LibraryForm : Form
         {
             Row(Caption("Media folder:"), _folder, _browse, _find),
             Row(Caption("Save images to:"), _output, _browseOutput),
-            Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional),
+            Row(Caption("Style:"), _style, Caption("Image size:"), _size, _strips, _seasons, _shows, _series, _proportional, _canvas, _canvasTrim),
             Row(_gallery, _dark, _labels, _singles, _discs, Caption("Color preset:"), _preset),
             Row(_crop, _keepShape, _skipCredits, _repeats, _lowPriority, Caption("Files at once:"), _jobs),
         };
@@ -159,7 +161,7 @@ public class LibraryForm : Form
         _year.Leave += (s, e) => SaveWords(_year, "year");
         _subtitle.Leave += (s, e) => SaveWords(_subtitle, "subtitle");
         _keepRepeats.Click += (s, e) => SaveKeepRepeats();
-        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats, _keepShape })
+        foreach (var box in new[] { _strips, _seasons, _shows, _series, _proportional, _crop, _skipCredits, _gallery, _dark, _labels, _singles, _discs, _repeats, _keepShape, _canvas, _canvasTrim })
             box.CheckedChanged += (s, e) => { EnableOptions(); QueuePreview(); };
         _style.SelectedIndexChanged += (s, e) => QueuePreview();
         _preset.Items.Add(NoPreset);
@@ -420,6 +422,11 @@ public class LibraryForm : Form
 
     private void EnableOptions()
     {
+        _canvasTrim.Enabled = _canvas.Checked;
+        // Bars would be black stripes on a print.
+        _crop.Enabled = !_canvas.Checked;
+        if (_canvas.Checked)
+            _crop.Checked = true;
         _dark.Enabled = _labels.Enabled = _singles.Enabled = _discs.Enabled = _gallery.Checked;
         _keepRepeats.Enabled = _repeats.Checked && SelectedGroup()?.Kind == GroupKind.Show;
     }
@@ -517,7 +524,9 @@ public class LibraryForm : Form
             Styles = new[] { StyleCatalog.All[_style.SelectedIndex] },
             Outputs = (_strips.Checked ? LibraryOutputs.Strips : 0) | (_seasons.Checked ? LibraryOutputs.Seasons : 0)
                 | (_shows.Checked ? LibraryOutputs.Shows : 0) | (_series.Checked ? LibraryOutputs.Series : 0)
-                | (_singles.Checked ? LibraryOutputs.Singles : 0) | (_discs.Checked ? LibraryOutputs.Discs : 0),
+                | (_singles.Checked ? LibraryOutputs.Singles : 0) | (_discs.Checked ? LibraryOutputs.Discs : 0)
+                | (_canvas.Checked ? LibraryOutputs.Canvas : 0),
+            CanvasTrim = _canvasTrim.Checked,
             Gallery = _gallery.Checked,
             Dark = _dark.Checked,
             Labels = _labels.Checked,

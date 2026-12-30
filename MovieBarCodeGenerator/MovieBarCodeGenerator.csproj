@@ -17,6 +17,7 @@
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
     <DebugSymbols>true</DebugSymbols>
     <DebugType>full</DebugType>
     <Optimize>false</Optimize>
@@ -27,6 +28,7 @@
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
     <OutputPath>bin\Release\</OutputPath>
@@ -129,6 +131,10 @@
     </Compile>
     <Compile Include="Core\BarCodeParametersValidator.cs" />
     <Compile Include="CLI\CLIBatchProcessor.cs" />
+    <Compile Include="Core\Colour\CanvasLook.cs" />
+    <Compile Include="Core\Analysis\CanvasTrim.cs" />
+    <Compile Include="Core\Rendering\WrapMargin.cs" />
+    <Compile Include="Core\Rendering\CanvasPrint.cs" />
     <Compile Include="Core\FfmpegWrapper.cs" />
     <Compile Include="Core\ImageStreamProcessor.cs" />
     <Compile Include="GUI\MainForm.cs">

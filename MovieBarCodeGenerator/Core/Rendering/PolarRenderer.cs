@@ -56,6 +56,7 @@ public class PolarRenderer : IAnalysisRenderer
 
     public PixelImage Render(MovieAnalysis analysis, RenderSettings settings)
     {
+        settings = settings.For(analysis);
         int width = settings.Width, height = settings.Height;
         var image = new PixelImage(width, height, settings.Colour);
         var half = HalfSize(width, height);

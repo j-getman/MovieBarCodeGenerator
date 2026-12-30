@@ -335,7 +335,7 @@ public class GalleryTests
     [TestCase("2000.5", "2000", false)]
     [TestCase("", "2000", false)]
     [TestCase("30001", "100", false)]
-    [TestCase("12000", "12000", false)]
+    [TestCase("15000", "15000", false)]
     public void Custom_sizes_are_checked(string width, string height, bool good)
     {
         if (good)

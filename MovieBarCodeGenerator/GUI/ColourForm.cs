@@ -27,7 +27,7 @@ namespace MovieBarCodeGenerator.GUI;
 /// <summary>Colour settings beside the preview. Laid out in code.</summary>
 public class ColourForm : Form
 {
-    private static readonly string[] Titles = { "Exposure (stops)", "Contrast", "Black point", "White point", "Saturation", "Vibrance", "Temperature (+ warmer)", "Tint (+ magenta)" };
+    private static readonly string[] Titles = { "Exposure (stops)", "Contrast", "Black point", "White point", "Saturation", "Vibrance", "Temperature (+ warmer)", "Tint (+ magenta)", "Lift", "Punch (no clipping)", "Spare skin tones" };
 
     private readonly Dictionary<string, (TrackBar Bar, NumericUpDown Box)> _sliders = new();
     private readonly ComboBox _from = Choice("Average", "Vivid", "Dominant", "Median");
@@ -45,6 +45,8 @@ public class ColourForm : Form
     private readonly Label _rescan = new() { AutoSize = true, ForeColor = Color.Firebrick, Visible = false, Text = "Source choices changed: press Scan." };
     private readonly Label _note = new() { AutoSize = true, MaximumSize = new Size(380, 0) };
     private readonly ColourPresets _presets;
+    private readonly CheckBox _adapt = new() { Text = "Fit lift and contrast to each film", AutoSize = true };
+    private double _pivot = 50;
     private bool _filling;
 
     public event EventHandler Changed;
@@ -98,6 +100,7 @@ public class ColourForm : Form
             reset.Click += (s, e) => box.Value = 0;
         }
         var resetAll = new Button { Text = "Reset all", AutoSize = true };
+        Row(_adapt);
         Row(_before, resetAll);
         Row(Caption("Color from:"), _from, Caption("Smooth and Shots only"));
         Row(Caption("Mix colors in:"), _mix);
@@ -119,6 +122,7 @@ public class ColourForm : Form
         foreach (var box in new[] { _from, _mix, _space, _depth })
             box.SelectedIndexChanged += (s, e) => Notify();
         _before.CheckedChanged += (s, e) => Notify();
+        _adapt.CheckedChanged += (s, e) => Notify();
         foreach (var control in new Control[] { _matrix, _range, _toneMap, _peak, _white })
         {
             control.TextChanged += (s, e) => _rescan.Visible = true;
@@ -144,6 +148,8 @@ public class ColourForm : Form
                 Mix = (MixSpace)_mix.SelectedIndex,
                 Space = (OutputSpace)_space.SelectedIndex,
                 Depth = _depth.SelectedIndex == 1 ? 16 : 8,
+                Adapt = _adapt.Checked,
+                Pivot = _pivot,
             };
             foreach (var pair in _sliders)
                 result.Set(pair.Key, pair.Value.Box.Value.ToString(CultureInfo.InvariantCulture));
@@ -211,6 +217,8 @@ public class ColourForm : Form
         _mix.SelectedIndex = (int)settings.Mix;
         _space.SelectedIndex = (int)settings.Space;
         _depth.SelectedIndex = settings.Depth == 16 ? 1 : 0;
+        _adapt.Checked = settings.Adapt;
+        _pivot = settings.Pivot;
         _filling = false;
         Notify();
     }

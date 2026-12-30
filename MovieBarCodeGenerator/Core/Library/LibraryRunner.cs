@@ -44,6 +44,8 @@ public enum LibraryOutputs
     Singles = 16,
     /// <summary>Gallery layout: a grid of discs per season.</summary>
     Discs = 32,
+    /// <summary>A wall print per episode or film: see <see cref="CanvasPrint"/>. Not part of All.</summary>
+    Canvas = 64,
     All = Strips | Seasons | Shows | Series | Singles | Discs,
 }
 
@@ -79,6 +81,12 @@ public class LibraryOptions
     public bool RemoveRepeats { get; set; }
     /// <summary>Null to leave colours as they are.</summary>
     public ColourSettings Colour { get; set; }
+    /// <summary>Canvas prints: leave out logos and end credits.</summary>
+    public bool CanvasTrim { get; set; } = true;
+    /// <summary>Canvas prints: a mirrored margin, in inches.</summary>
+    public double CanvasWrap { get; set; }
+    /// <summary>Set for previews: how much smaller than the file a canvas print is drawn.</summary>
+    internal double PreviewScale { get; set; } = 1;
     /// <summary>Source overrides; only its matrix, range and HDR choices are used.</summary>
     public AnalysisSettings Source { get; set; }
 
@@ -115,6 +123,10 @@ public class LibraryPicture
     internal Func<Func<LibraryItemResult, PosterFilm>, Bitmap> Draw { get; set; }
     /// <summary>Filled by Draw with 16 bit colour.</summary>
     internal List<(Rectangle Area, PixelImage Picture)> Layers { get; } = new();
+    /// <summary>Where these differ from the run's own: colour, resolution and margin of the file.</summary>
+    internal (ColourSettings Colour, int? Dpi, int Wrap)? Own { get; set; }
+    /// <summary>Filled by Draw with something to tell.</summary>
+    internal string Note { get; set; }
 }
 
 public class LibraryPreview
@@ -204,7 +216,8 @@ public class LibraryRunner
         var result = new AnalysisSettings
         {
             SampleCount = options.SampleCount,
-            RemoveBlackBars = options.RemoveBlackBars,
+            // Bars would be black stripes on a print.
+            RemoveBlackBars = options.RemoveBlackBars || options.Outputs.HasFlag(LibraryOutputs.Canvas),
             KeyframesOnly = options.KeyframesOnly,
         };
         result.UseSource(options.Source);
@@ -383,6 +396,12 @@ public class LibraryRunner
                 pictures.Add(picture);
             }
 
+            if (options.Outputs.HasFlag(LibraryOutputs.Canvas))
+            {
+                foreach (var pair in bases)
+                    Add(Canvas(pair.Key, pair.Value + "_canvas.png", options));
+            }
+
             foreach (var style in options.Styles)
             {
                 if (options.Outputs.HasFlag(LibraryOutputs.Strips))
@@ -481,6 +500,49 @@ public class LibraryRunner
                 KeepShape = options.KeepShape,
             };
             var pixels = style.Render(film.Analysis, settings);
+            if (pixels.Deep != null)
+                picture.Layers.Add((new Rectangle(0, 0, pixels.Width, pixels.Height), pixels));
+            return pixels.ToBitmap();
+        };
+        return picture;
+    }
+
+    private static LibraryPicture Canvas(LibraryItemResult result, string path, LibraryOptions options)
+    {
+        var size = options.Width == null || options.Height == null || options.Gallery
+            ? OutputSize.Parse(CanvasPrint.Size, options.Dpi)
+            : new OutputSize(options.Width.Value, options.Height.Value, options.Dpi);
+        var colour = options.Colour ?? new ColourPresets("").Get(CanvasPrint.Color);
+        var wrap = WrapMargin.Pixels(options.CanvasWrap, size.Dpi);
+        var picture = new LibraryPicture
+        {
+            Path = path,
+            Kind = PictureKind.Item,
+            Output = LibraryOutputs.Canvas,
+            Season = result.Item.Season,
+            Items = new[] { result },
+            Own = (colour, size.Dpi, wrap),
+        };
+        picture.Signature = $"canvas|{size.Width}|{size.Height}|{size.Dpi}|{options.CanvasTrim}|{wrap}|{colour}|{Settings(options).Describe()}";
+        picture.Draw = load =>
+        {
+            var film = load(result);
+            var analysis = film.Analysis;
+            var range = film.Range;
+            if (options.CanvasTrim)
+            {
+                analysis = Analysis.CanvasTrim.Apply(analysis, ref range, out var cuts);
+                picture.Note = $"Cut from '{result.Item.File.RelativePath}' for the canvas print: {Analysis.CanvasTrim.Describe(cuts)}.";
+            }
+            var pixels = StyleCatalog.Parse(CanvasPrint.Shape)[0].Render(analysis, new RenderSettings
+            {
+                Width = Math.Max(8, (int)Math.Round(size.Width * options.PreviewScale)),
+                Height = Math.Max(8, (int)Math.Round(size.Height * options.PreviewScale)),
+                BarWidth = options.BarWidth,
+                Start = range.Start,
+                End = range.End,
+                Colour = colour,
+            });
             if (pixels.Deep != null)
                 picture.Layers.Add((new Rectangle(0, 0, pixels.Width, pixels.Height), pixels));
             return pixels.ToBitmap();
@@ -717,6 +779,7 @@ public class LibraryRunner
     private static LibraryOptions Scaled(LibraryOptions options, int maxSide)
     {
         var result = options.Copy();
+        result.PreviewScale = Math.Min(1, (double)maxSide / Math.Max(12000, options.Width ?? 0));
         // Windows do not manage colour: previews are shown in sRGB.
         if (result.Colour != null)
         {
@@ -783,8 +846,11 @@ public class LibraryRunner
             picture.Layers.Clear();
             using var bitmap = draw();
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            ImageWriter.Save(bitmap, path, options.Colour, options.Dpi, picture.Layers);
+            var own = picture.Own ?? (options.Colour, options.Dpi, 0);
+            ImageWriter.Save(bitmap, path, own.Colour, own.Dpi, picture.Layers, own.Wrap);
             picture.Layers.Clear();
+            if (picture.Note != null)
+                log?.Invoke(picture.Note);
             Directory.CreateDirectory(Path.GetDirectoryName(record));
             File.WriteAllText(record, signature + "\n" + Stamp(path));
             summary.Written++;
